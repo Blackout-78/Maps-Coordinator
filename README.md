@@ -1,5 +1,7 @@
 # Maps Coordinator
 
+![Maps Coordinator mockup: map, search, settings](https://raw.githubusercontent.com/Blackout-78/Maps-Coordinator/main/docs/mockups/android.png)
+
 Offline, private GPS map app for Android. No internet permission, no Google services.
 
 - Maps come from an OpenStreetMap `.osm.pbf` file you import (for example from Geofabrik).
