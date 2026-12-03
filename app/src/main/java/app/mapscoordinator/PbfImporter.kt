@@ -143,6 +143,7 @@ class PbfImporter(private val ctx: Context, private val progress: (String) -> Un
     }
     private var bufBytes = 0L
     private var wayCount = 0L
+    private var wayFlags = 0   // one-way / ramp bits for the road being written (routing)
     private var stopCount = 0L
     private var minLat = Int.MAX_VALUE
     private var maxLat = Int.MIN_VALUE
@@ -160,7 +161,8 @@ class PbfImporter(private val ctx: Context, private val progress: (String) -> Un
         val count = toInclusive - from + 1
         val bo = (if (type in 12..15) dcells else cells).getOrPut(key) { ByteArrayOutputStream(1024) }
         val o = DataOutputStream(bo)
-        o.writeByte(if (nameBytes != null) (type or 0x80) else type)
+        val flags = if (type <= MapStore.T_DIRT) wayFlags else 0
+        o.writeByte((if (nameBytes != null) 0x80 else 0) or flags or type)
         o.writeByte(if (lanes > 255) 255 else lanes)
         o.writeShort(speed)
         o.writeShort(count)
@@ -327,6 +329,7 @@ class PbfImporter(private val ctx: Context, private val progress: (String) -> Un
             flushCells()
             val cLat = ((minLat.toLong() + maxLat) / 2) / 1e7
             val cLon = ((minLon.toLong() + maxLon) / 2) / 1e7
+            File(MapStore.dir(ctx), MapStore.ROUTING_MARK).writeText("1")
             File(MapStore.dir(ctx), "regions.txt").appendText(
                 "$name|${minLat / 1e7}|${minLon / 1e7}|${maxLat / 1e7}|${maxLon / 1e7}|$wayCount\n")
             return Result(name, cLat, cLon, wayCount, stopCount)
@@ -581,6 +584,8 @@ class PbfImporter(private val ctx: Context, private val progress: (String) -> Un
         var bLevels = 0
         var turnF: String? = null
         var turnB: String? = null
+        var oneway: String? = null
+        var roundabout = false
         for (i in keys.indices) {
             val k = strings[keys[i]]
             val v = strings[vals[i]]
@@ -603,6 +608,8 @@ class PbfImporter(private val ctx: Context, private val progress: (String) -> Un
                 "turn:lanes:backward" -> turnB = v
                 "lanes" -> lanes = v.toIntOrNull() ?: 0
                 "maxspeed" -> speed = parseSpeed(v)
+                "oneway" -> oneway = v
+                "junction" -> roundabout = v == "roundabout" || v == "circular"
             }
         }
         var type = -1
@@ -662,7 +669,24 @@ class PbfImporter(private val ctx: Context, private val progress: (String) -> Un
         wayCount++
         val label = if (type <= MapStore.T_TRAIL) (wayName ?: wayRef?.substringBefore(';')) else if (type == MapStore.T_BUILD) house else null
         if (type == MapStore.T_BUILD) speed = if (bHeight > 0) minOf(bHeight, 500) else if (bLevels > 0) minOf(bLevels * 3, 500) else 0
-        emit(type, if (isBridge && type <= MapStore.T_SERVICE) (minOf(lanes, 127) or 0x80) else lanes, speed, lat, lon, n, label)
+        // routing bits: 0x40 one-way (points run in the travel direction), 0x20 ramp (*_link)
+        var flags = 0
+        var reverse = false
+        if (type <= MapStore.T_DIRT && hw != null) {
+            val implied = hw == "motorway" || hw == "motorway_link" || roundabout
+            when (oneway) {
+                "yes", "true", "1" -> flags = 0x40
+                "-1", "reverse" -> { flags = 0x40; reverse = true }
+                "no", "false", "0" -> flags = 0
+                else -> if (implied) flags = 0x40
+            }
+            if (hw.endsWith("_link")) flags = flags or 0x20
+        }
+        val eLat = if (reverse) IntArray(n) { lat[n - 1 - it] } else lat
+        val eLon = if (reverse) IntArray(n) { lon[n - 1 - it] } else lon
+        wayFlags = flags
+        emit(type, if (isBridge && type <= MapStore.T_SERVICE) (minOf(lanes, 127) or 0x80) else lanes, speed, eLat, eLon, n, label)
+        wayFlags = 0
         if (type <= MapStore.T_SERVICE) {
             val tf = turnF
             val tb = turnB

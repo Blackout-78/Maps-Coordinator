@@ -21,7 +21,7 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.max
 
-/** Night-style map. North is up. Pan with one finger, zoom with two. */
+/** Night-style map. North is up, except while driving (heading up). Pan with one finger, zoom with two. */
 class MapView(ctx: Context) : View(ctx) {
 
     var centerLat = 33.4484
@@ -47,6 +47,30 @@ class MapView(ctx: Context) : View(ctx) {
     private val routePath = Path()
     init { Dem.use(ctx) }
     var showLanes = true
+
+    // ---- driving (v0.6) ----
+    /** Heading-up driving view: the map turns so travel is up the screen. */
+    var navMode = false
+    /** Degrees clockwise from north that point up the screen (only in navMode). */
+    var heading = 0f
+    var nav: Guidance.Nav? = null
+    /** Distance already driven along nav; the line is drawn only ahead of this. */
+    var navAlong = 0.0
+    /** Route choices shown before driving. The selected one is blue. */
+    var choices: List<Guidance.Nav> = emptyList()
+    var choiceSel = 0
+    var choiceTags = true
+    /** Draw the driving line in the lane (false: on the road centre). */
+    var navLanes = true
+    var onLongPress: ((Double, Double) -> Unit)? = null
+    private val navPath = Path()
+    private val navPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val navFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
+    private fun hd(): Float = if (navMode) heading else 0f
+    @Volatile private var upX = 0f
+    @Volatile private var upY = -1f
+    private var bmpHeading = 0f
     fun redraw() { mapDirty = true; invalidate() }
     private val lanePathY = Path()
     private val lanePathW = Path()
@@ -117,13 +141,24 @@ class MapView(ctx: Context) : View(ctx) {
     private val widthM = floatArrayOf(14f, 11f, 9f, 8f, 7f, 4f)
 
     private val gestures = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, sdx: Float, sdy: Float): Boolean {
             val cosLat = cos(Math.toRadians(centerLat))
+            // screen drag -> map drag (the map may be turned while driving)
+            val r = Math.toRadians(hd().toDouble())
+            val dx = (sdx * Math.cos(r) - sdy * Math.sin(r)).toFloat()
+            val dy = (sdx * Math.sin(r) + sdy * Math.cos(r)).toFloat()
             centerLon += dx * mpp / (111320.0 * cosLat)
             centerLat -= dy * mpp / 110574.0 * (if (tilt) 1.75 else 1.0)
             if (follow) { follow = false; onUserPan?.invoke() }
             invalidate()
             return true
+        }
+
+        override fun onLongPress(e: MotionEvent) {
+            if (tilt || navMode) return
+            val lat = centerLat - (e.y - height / 2f) * mpp / 110574.0
+            val lon = centerLon + (e.x - width / 2f) * mpp / (111320.0 * cos(Math.toRadians(centerLat)))
+            onLongPress?.invoke(lat, lon)
         }
     })
     private val scaler = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -431,9 +466,25 @@ class MapView(ctx: Context) : View(ctx) {
         haloPaint.textAlign = Paint.Align.LEFT
     }
 
-    private fun renderMap(c: Canvas, w: Float, h: Float, cenLat: Double, cenLon: Double, m: Double) {
+    private fun renderMap(c: Canvas, bw: Float, bh: Float, cenLat: Double, cenLon: Double, m: Double, head: Float = 0f) {
         rMpp = m
         c.drawColor(bg)
+        // Heading-up: draw in a frame turned by the heading. w,h become that frame's box around the bitmap.
+        var w = bw; var h = bh
+        val hr = Math.toRadians(head.toDouble())
+        upX = Math.sin(hr).toFloat(); upY = -Math.cos(hr).toFloat()
+        if (head != 0f) {
+            val cs = abs(Math.cos(hr)).toFloat(); val sn = abs(Math.sin(hr)).toFloat()
+            w = bw * cs + bh * sn; h = bw * sn + bh * cs
+            c.save()
+            c.rotate(-head, bw / 2, bh / 2)
+            c.translate((bw - w) / 2, (bh - h) / 2)
+        }
+        renderMapInner(c, w, h, cenLat, cenLon)
+        if (head != 0f) c.restore()
+    }
+
+    private fun renderMapInner(c: Canvas, w: Float, h: Float, cenLat: Double, cenLon: Double) {
         val cosLat = cos(Math.toRadians(cenLat))
         val cLat = cenLat * 1e7
         val cLon = cenLon * 1e7
@@ -479,7 +530,7 @@ class MapView(ctx: Context) : View(ctx) {
             if (rMpp < 3) {
                 val blds = ArrayList<MapStore.Poly>()
                 for (p in detail) if (p.type == MapStore.T_BUILD && p.lat.size >= 3) blds.add(p)
-                if (tilt) blds.sortByDescending { it.maxLat }   // far (north) first
+                if (tilt) blds.sortByDescending { sx((it.minLon + it.maxLon) / 2) * upX + sy((it.minLat + it.maxLat) / 2) * upY }   // far first
                 paint.strokeWidth = 1.5f
                 var nb = 0
                 path.reset(); wallPath.reset()
@@ -495,9 +546,9 @@ class MapView(ctx: Context) : View(ctx) {
                         if (tilt) {
                             val j = if (i + 1 < n) i + 1 else 0
                             val x2 = sx(p.lon[j]); val y2 = sy(p.lat[j])
-                            wallPath.moveTo(x, y); wallPath.lineTo(x2, y2); wallPath.lineTo(x2, y2 - dyPx); wallPath.lineTo(x, y - dyPx); wallPath.close()
+                            wallPath.moveTo(x, y); wallPath.lineTo(x2, y2); wallPath.lineTo(x2 + upX * dyPx, y2 + upY * dyPx); wallPath.lineTo(x + upX * dyPx, y + upY * dyPx); wallPath.close()
                         }
-                        if (i == 0) path.moveTo(x, y - dyPx) else path.lineTo(x, y - dyPx)
+                        if (i == 0) path.moveTo(x + upX * dyPx, y + upY * dyPx) else path.lineTo(x + upX * dyPx, y + upY * dyPx)
                     }
                     path.close()
                     if (++nb >= (if (tilt) 40 else 250)) {
@@ -585,18 +636,19 @@ class MapView(ctx: Context) : View(ctx) {
         val lon = centerLon
         val m = mpp
         val wantFar = tilt
+        val head = hd()
         renderExec.execute {
             var out: Bitmap? = null
             var far: Bitmap? = null
             try {
                 out = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565)
-                renderMap(Canvas(out), bw.toFloat(), bh.toFloat(), lat, lon, m)
+                renderMap(Canvas(out), bw.toFloat(), bh.toFloat(), lat, lon, m, head)
                 if (wantFar) {
                     // coarse layer behind the sharp one so the 3D view reaches toward the horizon
                     try {
                         val fw2 = (bw * 0.7f).toInt(); val fh2 = (bh * 1.5f).toInt()
                         far = Bitmap.createBitmap(fw2, fh2, Bitmap.Config.RGB_565)
-                        renderMap(Canvas(far), fw2.toFloat(), fh2.toFloat(), lat, lon, m * farFactor)
+                        renderMap(Canvas(far), fw2.toFloat(), fh2.toFloat(), lat, lon, m * farFactor, head)
                     } catch (t: Throwable) { far?.recycle(); far = null }
                 }
             } catch (t: Throwable) {
@@ -608,7 +660,7 @@ class MapView(ctx: Context) : View(ctx) {
                 val old = bmp
                 val oldFar = fbmp
                 if (result != null) {
-                    bmp = result; bmpLat = lat; bmpLon = lon; bmpMpp = m
+                    bmp = result; bmpLat = lat; bmpLon = lon; bmpMpp = m; bmpHeading = head
                     fbmp = farResult; fLat = lat; fLon = lon; fMpp = m * farFactor
                     old?.recycle()
                     oldFar?.recycle()
@@ -636,6 +688,8 @@ class MapView(ctx: Context) : View(ctx) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (tilt) { c.save(); c.concat(tiltMatrix(w, h)) }
+        val turned = navMode && heading != 0f
+        if (turned) { c.save(); c.rotate(-heading, w / 2, h / 2) }
         val cosLat = cos(Math.toRadians(centerLat))
         val cLat = centerLat * 1e7
         val cLon = centerLon * 1e7
@@ -652,6 +706,7 @@ class MapView(ctx: Context) : View(ctx) {
                 val fy = h / 2 + ((centerLat - fLat) * 110574.0 / mpp).toFloat()
                 c.save()
                 c.translate(fx, fy)
+                c.rotate(bmpHeading)
                 c.scale(fs, fs)
                 c.drawBitmap(fb, -fb.width / 2f, -fb.height / 2f, bmpPaint)
                 c.restore()
@@ -664,18 +719,35 @@ class MapView(ctx: Context) : View(ctx) {
                 val hh = b.height / 2f * s
                 c.save()
                 c.translate(cx, cy)
+                c.rotate(bmpHeading)
                 c.scale(s, s)
                 c.drawBitmap(b, -b.width / 2f, -b.height / 2f, bmpPaint)
                 c.restore()
                 if (!scaler.isInProgress) {
                     val mx = w * 0.05f
                     val my = h * 0.05f
-                    if (cx - hw > -mx || cx + hw < w + mx || (!tilt && (cy - hh > -my || cy + hh < h + my))) needs = true
+                    if (navMode) {
+                        // turned map: re-draw after moving a quarter screen or turning more than 10 degrees
+                        if (hypot(cx - w / 2, cy - h / 2) > w * 0.22f) needs = true
+                        var dh = abs(bmpHeading - hd()) % 360f
+                        if (dh > 180f) dh = 360f - dh
+                        if (dh > 10f) needs = true
+                    } else {
+                        if (bmpHeading != 0f) needs = true
+                        if (cx - hw > -mx || cx + hw < w + mx || (!tilt && (cy - hh > -my || cy + hh < h + my))) needs = true
+                    }
                     if (abs(s - 1f) > 0.002f) needs = true
                 }
             }
             if (needs) requestRender()
         }
+
+        if (choices.isNotEmpty() && nav == null) {
+            for (i in choices.indices) if (i != choiceSel) drawNavLine(c, choices[i], 0.0, Color.parseColor("#7C89A1"), w, h, cLat, cLon, kx, ky, false)
+            if (choiceSel in choices.indices) drawNavLine(c, choices[choiceSel], 0.0, Color.parseColor("#4F9BFF"), w, h, cLat, cLon, kx, ky, false)
+            if (choiceTags) for (i in choices.indices) drawTag(c, choices[i], i, w, h, cLat, cLon, kx, ky)
+        }
+        nav?.let { drawNavLine(c, it, navAlong, Color.parseColor("#4F9BFF"), w, h, cLat, cLon, kx, ky, true) }
 
         if (route.isNotEmpty()) {
             routePath.reset()
@@ -740,7 +812,85 @@ class MapView(ctx: Context) : View(ctx) {
             c.drawCircle(0f, 0f, 6f, gpsFill)
             c.restore()
         }
+        if (turned) c.restore()
         if (tilt) c.restore()
+    }
+
+    /**
+     * Route line. In lanes=true mode it is drawn in the lane (offsetM per point) and about a lane wide,
+     * so it slides over smoothly before an exit or turn.
+     */
+    private fun drawNavLine(c: Canvas, r: Guidance.Nav, along: Double, color: Int, w: Float, h: Float,
+                            cLat: Double, cLon: Double, kx: Double, ky: Double, lanes: Boolean) {
+        val n = r.size
+        if (n < 2) return
+        var i0 = java.util.Arrays.binarySearch(r.dist, along)
+        if (i0 < 0) i0 = maxOf(0, -i0 - 2)
+        val cnt = n - i0
+        if (cnt < 2) return
+        val xs = FloatArray(cnt); val ys = FloatArray(cnt)
+        for (j in 0 until cnt) {
+            xs[j] = (w / 2 + (r.lon[i0 + j] - cLon) * kx).toFloat()
+            ys[j] = (h / 2 - (r.lat[i0 + j] - cLat) * ky).toFloat()
+        }
+        if (lanes && navLanes) {
+            // shift each point right of travel by its lane offset
+            val ox = FloatArray(cnt); val oy = FloatArray(cnt)
+            for (j in 0 until cnt) {
+                val a = maxOf(0, j - 1); val b = minOf(cnt - 1, j + 1)
+                val dx = xs[b] - xs[a]; val dy = ys[b] - ys[a]
+                val l = hypot(dx, dy)
+                if (l < 0.01f) continue
+                val px = (r.offsetM[i0 + j] / mpp).toFloat()
+                ox[j] = -dy / l * px; oy[j] = dx / l * px
+            }
+            for (j in 0 until cnt) { xs[j] += ox[j]; ys[j] += oy[j] }
+        }
+        navPath.reset()
+        navPath.moveTo(xs[0], ys[0])
+        for (j in 1 until cnt) navPath.lineTo(xs[j], ys[j])
+        val p0 = r.polyAt(along)
+        val laneM = if (p0 != null) Guidance.ROAD_M[p0.type.coerceIn(0, 7)] / maxOf(1, p0.lanes) else 3.5f
+        val core = if (lanes) (laneM * 0.55 / mpp).toFloat().coerceIn(6f * dens, 70f) else 5f * dens
+        navPaint.color = Color.argb(70, Color.red(color), Color.green(color), Color.blue(color))
+        navPaint.strokeWidth = core * 2.2f
+        c.drawPath(navPath, navPaint)
+        navPaint.color = Color.parseColor("#0A0F1C")
+        navPaint.strokeWidth = core + 3f
+        c.drawPath(navPath, navPaint)
+        navPaint.color = color
+        navPaint.strokeWidth = core
+        c.drawPath(navPath, navPaint)
+        if (!lanes) {
+            // end flag
+            val ex = xs[cnt - 1]; val ey = ys[cnt - 1]
+            gpsFill.color = Color.parseColor("#0A0F1C"); c.drawCircle(ex, ey, 11f * dens, gpsFill)
+            gpsFill.color = Color.parseColor("#C93B3B"); c.drawCircle(ex, ey, 8f * dens, gpsFill)
+        } else {
+            val ex = xs[cnt - 1]; val ey = ys[cnt - 1]
+            gpsFill.color = Color.parseColor("#C93B3B"); c.drawCircle(ex, ey, 8f * dens, gpsFill)
+        }
+    }
+
+    /** Time tag on a route choice ("14 min · Fastest"). */
+    private fun drawTag(c: Canvas, r: Guidance.Nav, i: Int, w: Float, h: Float, cLat: Double, cLon: Double, kx: Double, ky: Double) {
+        if (r.size < 2) return
+        var k = java.util.Arrays.binarySearch(r.dist, r.totalM * (0.3 + 0.18 * i))
+        if (k < 0) k = (-k - 1).coerceIn(0, r.size - 1)
+        val x = (w / 2 + (r.lon[k] - cLon) * kx).toFloat()
+        val y = (h / 2 - (r.lat[k] - cLat) * ky).toFloat()
+        val min = Math.max(1, Math.round(r.totalS / 60.0).toInt())
+        val t = if (i == 0) "$min min · Fastest" else "$min min"
+        tagPaint.textSize = 13f * dens
+        val tw = tagPaint.measureText(t)
+        val pad = 7f * dens
+        val rect = RectF(x - tw / 2 - pad, y - tagPaint.textSize - pad, x + tw / 2 + pad, y + pad * 0.6f)
+        navFill.color = if (i == choiceSel) Color.parseColor("#1E4FA3") else Color.parseColor("#172238")
+        c.drawRoundRect(rect, 8f * dens, 8f * dens, navFill)
+        navPaint.color = Color.parseColor("#2D3B5A"); navPaint.strokeWidth = 1.5f
+        c.drawRoundRect(rect, 8f * dens, 8f * dens, navPaint)
+        tagPaint.color = Color.WHITE
+        c.drawText(t, x - tw / 2, y - pad * 0.4f, tagPaint)
     }
 
     private fun drawTerrain(c: Canvas, w: Float, h: Float, cLat: Double, cLon: Double, kx: Double, ky: Double) {
@@ -867,7 +1017,7 @@ class MapView(ctx: Context) : View(ctx) {
                 val y = (h / 2 - (p.lat[i] - cLat) * ky).toFloat()
                 if (i > 0) acc += Math.hypot((x - px0).toDouble(), (y - py0).toDouble()).toFloat()
                 if (i == 0 || i == p.lat.size - 1 || acc > 60f) {
-                    if (x > -50 && x < w + 50 && y > -50 && y < h + deck + 50) c.drawLine(x, y, x, y - deck, paint)
+                    if (x > -50 && x < w + 50 && y > -50 && y < h + deck + 50) c.drawLine(x, y, x + upX * deck, y + upY * deck, paint)
                     acc = 0f
                 }
                 px0 = x; py0 = y
@@ -948,8 +1098,8 @@ class MapView(ctx: Context) : View(ctx) {
         path.reset()
         for (p in list) {
             for (i in p.lat.indices) {
-                val x = (w / 2 + (p.lon[i] - cLon) * kx).toFloat()
-                val y = (h / 2 - (p.lat[i] - cLat) * ky).toFloat() - dy
+                val x = (w / 2 + (p.lon[i] - cLon) * kx).toFloat() + upX * dy
+                val y = (h / 2 - (p.lat[i] - cLat) * ky).toFloat() + upY * dy
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             if (++inPath >= 300) {

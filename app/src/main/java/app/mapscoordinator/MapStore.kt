@@ -16,6 +16,8 @@ object MapStore {
 
     class Poly(val type: Int, val lanes: Int, val speed: Int, val lat: IntArray, val lon: IntArray, val name: String? = null) {
         var bridge = false
+        var oneway = false   // points run in the only allowed travel direction
+        var link = false     // ramp / slip road (motorway_link etc.)
         val minLat: Int
         val maxLat: Int
         val minLon: Int
@@ -51,6 +53,11 @@ object MapStore {
     const val T_ARROW = 15   // lane turn arrow: 2 points (start, stop line), name = turn:lanes, speed = road type (detail file)
     const val T_BUILD = 14   // building outline, name = house number (detail file)
 
+    /** Written by imports that store one-way and ramp bits. Older imports lack it. */
+    const val ROUTING_MARK = "routing.v1"
+
+    fun hasRoutingData(ctx: Context): Boolean = File(dir(ctx), ROUTING_MARK).exists()
+
     fun dir(ctx: Context): File {
         val d = File(ctx.filesDir, "maps")
         if (!d.exists()) d.mkdirs()
@@ -75,7 +82,7 @@ object MapStore {
                     } catch (e: EOFException) {
                         break
                     }
-                    val type = rawType and 0x7F
+                    val type = rawType and 0x1F
                     val named = (rawType and 0x80) != 0
                     val lanesRaw = inp.readUnsignedByte()
                     val lanes = lanesRaw and 0x7F
@@ -96,6 +103,8 @@ object MapStore {
                     }
                     val poly = Poly(type, lanes, speed, lat, lon, name)
                     poly.bridge = (lanesRaw and 0x80) != 0 && type <= T_SERVICE
+                    poly.oneway = (rawType and 0x40) != 0
+                    poly.link = (rawType and 0x20) != 0
                     out.add(poly)
                 }
             }
