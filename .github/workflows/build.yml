@@ -42,6 +42,23 @@ jobs:
           fi
           gradle --no-daemon assembleRelease 2>&1 | tee "$RUNNER_TEMP/build.log"
 
+      - name: Work out the release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Tag push: release that tag. Push to main: release the app's version once,
+          # when release-notes/v<version>.md exists and that release is not out yet.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)"
+            if [ "$TAG" = "v" ] || [ ! -f "release-notes/${TAG}.md" ] || gh release view "$TAG" >/dev/null 2>&1; then
+              TAG=""
+            fi
+          fi
+          echo "Release tag: ${TAG:-none}"
+          echo "REL_TAG=$TAG" >> "$GITHUB_ENV"
+
       - name: Name the APK and hash it
         run: |
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
@@ -49,31 +66,32 @@ jobs:
           else
             SRC=app/build/outputs/apk/release/app-release-unsigned.apk
           fi
-          VER="${GITHUB_REF_NAME}"
+          VER="${REL_TAG:-$GITHUB_REF_NAME}"
           NAME="Maps-Coordinator-${VER}.apk"
           cp "$SRC" "$NAME"
           sha256sum "$NAME" | tee "${NAME}.sha256"
 
       - name: Keep the APK for non-release builds
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        if: ${{ env.REL_TAG == '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: Maps-Coordinator-apk
           path: Maps-Coordinator-*.apk
 
       - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: ${{ env.REL_TAG != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" Maps-Coordinator-*.apk Maps-Coordinator-*.sha256 --clobber
-            gh release edit "$GITHUB_REF_NAME" --title "Maps Coordinator $GITHUB_REF_NAME" \
-              --notes-file "release-notes/${GITHUB_REF_NAME}.md"
+          if gh release view "$REL_TAG" >/dev/null 2>&1; then
+            gh release upload "$REL_TAG" Maps-Coordinator-*.apk Maps-Coordinator-*.sha256 --clobber
+            gh release edit "$REL_TAG" --title "Maps Coordinator $REL_TAG" \
+              --notes-file "release-notes/${REL_TAG}.md"
           else
-            gh release create "$GITHUB_REF_NAME" Maps-Coordinator-*.apk Maps-Coordinator-*.sha256 \
-              --title "Maps Coordinator $GITHUB_REF_NAME" \
-              --notes-file "release-notes/${GITHUB_REF_NAME}.md"
+            gh release create "$REL_TAG" Maps-Coordinator-*.apk Maps-Coordinator-*.sha256 \
+              --target "$GITHUB_SHA" \
+              --title "Maps Coordinator $REL_TAG" \
+              --notes-file "release-notes/${REL_TAG}.md"
           fi
 
       - name: Save the build log on failure
