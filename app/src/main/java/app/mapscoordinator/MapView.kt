@@ -35,15 +35,17 @@ class MapView(ctx: Context) : View(ctx) {
         set(t) { field = t; bmp = null; fbmp = null; mapDirty = true; invalidate() }
     var route: List<Route.Wp> = emptyList()
         set(r) { field = r; invalidate() }
-    private val tiltPitch = 55f
+    private val tiltPitch = 40f   // gentle enough that the ground reaches the top of the screen
     private val cam = android.graphics.Camera()
     private val tiltM = Matrix()
     private val terrainPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val contourLabels = ArrayList<FloatArray>()
-    private val wallPath = Path()
-    private val roofPath = Path()
+    /** Text for the tilted view: kept as map points and drawn upright on the screen. b is the second end of a street. */
+    private class Tag(val text: String, val house: Boolean, val aLat: Double, val aLon: Double, val bLat: Double, val bLon: Double)
+    private var tags: List<Tag> = emptyList()
+    private val newTags = ArrayList<Tag>()   // render thread only
     private val glyph = Path()
-    private val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#111111"); typeface = Typeface.DEFAULT_BOLD }
+    private val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Pal.ink; typeface = Typeface.DEFAULT_BOLD }
     private val routePath = Path()
     init { Dem.use(ctx) }
     var showLanes = true
@@ -111,7 +113,7 @@ class MapView(ctx: Context) : View(ctx) {
     private var fLat = 0.0
     private var fLon = 0.0
     private var fMpp = 1.0
-    private val farFactor = 4.0
+    private val farFactor = 5.0
     private var bmpLat = 0.0
     private var bmpLon = 0.0
     private var bmpMpp = 1.0
@@ -125,9 +127,8 @@ class MapView(ctx: Context) : View(ctx) {
     private fun postDirty() { removeCallbacks(dirtyRun); postDelayed(dirtyRun, 150) }
     private val exec = Executors.newSingleThreadExecutor()
 
-    private val bg = Color.parseColor("#F2EFE9")
-    private val sky = Color.parseColor("#CFE4F2")
-    private val red = Color.parseColor("#9E1B1B")
+    private val bg = Pal.of("#EEEBE8", "#0B0B0D")
+    private val red = Pal.of("#9E1B1B", "#D32F2F")
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -135,19 +136,19 @@ class MapView(ctx: Context) : View(ctx) {
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#444444")
+        color = Pal.of("#444444", "#B0B0B5")
         textSize = 15f * resources.displayMetrics.scaledDensity
         textAlign = Paint.Align.CENTER
     }
     private val path = Path()
 
     private val casings = intArrayOf(
-        Color.parseColor("#C24E6B"), Color.parseColor("#C8964F"), Color.parseColor("#AFB872"),
-        Color.parseColor("#BBBBBB"), Color.parseColor("#BBBBBB"), Color.parseColor("#BBBBBB")
+        Pal.of("#C24E6B", "#4A1F28"), Pal.of("#C8964F", "#46311C"), Pal.of("#AFB872", "#3D3A1E"),
+        Pal.of("#BBBBBB", "#26262A"), Pal.of("#BBBBBB", "#26262A"), Pal.of("#BBBBBB", "#26262A")
     )
     private val roadFill = intArrayOf(
-        Color.parseColor("#E892A2"), Color.parseColor("#FCD6A4"), Color.parseColor("#F7FABF"),
-        Color.WHITE, Color.WHITE, Color.WHITE
+        Pal.of("#E892A2", "#8A3A48"), Pal.of("#FCD6A4", "#7A5230"), Pal.of("#F7FABF", "#6B6430"),
+        Pal.of("#FFFFFF", "#47474D"), Pal.of("#FFFFFF", "#47474D"), Pal.of("#FFFFFF", "#47474D")
     )
     private val widthM = floatArrayOf(14f, 11f, 9f, 8f, 7f, 4f)
 
@@ -304,12 +305,12 @@ class MapView(ctx: Context) : View(ctx) {
     // ---- labels ----
     private val dens = resources.displayMetrics.scaledDensity
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#333333")
+        color = Pal.ink
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.LEFT
     }
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = Pal.of("#FFFFFF", "#0B0B0D")
         typeface = Typeface.DEFAULT_BOLD
         style = Paint.Style.STROKE
         strokeWidth = 4f
@@ -387,6 +388,94 @@ class MapView(ctx: Context) : View(ctx) {
             c.drawTextOnPath(name, path, spot.hOffset, ts * 0.35f, haloPaint)
             c.drawTextOnPath(name, path, spot.hOffset, ts * 0.35f, labelPaint)
         }
+    }
+
+    /** Remember what to write on the tilted view. Positions are lat/lon (times 1e7). */
+    private fun collectTags(roads: List<MapStore.Poly>, detail: List<MapStore.Poly>, cLat: Double, cLon: Double, kx: Double, ky: Double, w: Float, h: Float) {
+        for (p in roads) {
+            val name = p.name ?: continue
+            if (p.type > MapStore.T_TRAIL || rMpp > maxMppForName(p.type)) continue
+            for (i in 1 until p.lat.size) {
+                if (newTags.size >= 800) return
+                val x = sx(p.lon[i - 1] / 2 + p.lon[i] / 2); val y = sy(p.lat[i - 1] / 2 + p.lat[i] / 2)   // halves: two Arizona longitudes overflow an Int
+                if (x < 0 || x > w || y < 0 || y > h) continue
+                if (hypot((p.lon[i] - p.lon[i - 1]) * kx, (p.lat[i] - p.lat[i - 1]) * ky) < 60.0) continue
+                newTags.add(Tag(name, false, p.lat[i - 1].toDouble(), p.lon[i - 1].toDouble(), p.lat[i].toDouble(), p.lon[i].toDouble()))
+            }
+        }
+        if (rMpp >= 1.2) return
+        for (p in detail) {
+            if (newTags.size >= 2500) return
+            val name = p.name ?: continue
+            if (p.type != MapStore.T_HOUSE && p.type != MapStore.T_BUILD) continue
+            val lat = p.lat.average(); val lon = p.lon.average()
+            val x = (w / 2 + (lon - cLon) * kx).toFloat(); val y = (h / 2 - (lat - cLat) * ky).toFloat()
+            if (x < 0 || x > w || y < 0 || y > h) continue
+            newTags.add(Tag(name, true, lat, lon, lat, lon))
+        }
+    }
+
+    /** Street names and house numbers, upright and full size on top of the tilted map. */
+    private fun drawTags(c: Canvas, w: Float, h: Float, cLat: Double, cLon: Double, kx: Double, ky: Double) {
+        val m = Matrix(tiltMatrix(w, h))
+        m.preRotate(-hd(), w / 2, h / 2)
+        val turn = Matrix().apply { setRotate(-hd(), w / 2, h / 2) }
+        val pt = FloatArray(4)
+        // screen spots of both ends; false when off screen or behind the eye
+        fun project(t: Tag): Boolean {
+            pt[0] = (w / 2 + (t.aLon - cLon) * kx).toFloat(); pt[1] = (h / 2 - (t.aLat - cLat) * ky).toFloat()
+            pt[2] = (w / 2 + (t.bLon - cLon) * kx).toFloat(); pt[3] = (h / 2 - (t.bLat - cLat) * ky).toFloat()
+            val flat = pt.copyOf()
+            turn.mapPoints(flat)
+            if (flat[1] > h * 1.3f || flat[3] > h * 1.3f) return false
+            m.mapPoints(pt)
+            val x = (pt[0] + pt[2]) / 2; val y = (pt[1] + pt[3]) / 2
+            return x > 0 && x < w && y > 0 && y < h
+        }
+        val used = ArrayList<RectF>()
+        if (hasFix) {
+            val me = floatArrayOf((w / 2 + (myLon * 1e7 - cLon) * kx).toFloat(), (h / 2 - (myLat * 1e7 - cLat) * ky).toFloat())
+            m.mapPoints(me)
+            used.add(RectF(me[0] - 20f * dens, me[1] - 20f * dens, me[0] + 20f * dens, me[1] + 20f * dens))
+        }
+        fun clear(r: RectF): Boolean {
+            for (q in used) if (RectF.intersects(q, r)) return false
+            used.add(r)
+            return true
+        }
+        labelPaint.textAlign = Paint.Align.CENTER
+        haloPaint.textAlign = Paint.Align.CENTER
+        fun write(text: String, x: Float, y: Float) {
+            c.drawText(text, x, y + labelPaint.textSize * 0.35f, haloPaint)
+            c.drawText(text, x, y + labelPaint.textSize * 0.35f, labelPaint)
+        }
+        setSize(13f)
+        val named = HashSet<String>()
+        for (t in tags) {
+            if (t.house || t.text in named || !project(t)) continue
+            val x = (pt[0] + pt[2]) / 2; val y = (pt[1] + pt[3]) / 2
+            var a = Math.toDegrees(kotlin.math.atan2((pt[3] - pt[1]).toDouble(), (pt[2] - pt[0]).toDouble())).toFloat()
+            if (a > 90f) a -= 180f
+            if (a < -90f) a += 180f
+            val tw = labelPaint.measureText(t.text)
+            val box = RectF(-tw / 2, -labelPaint.textSize / 2, tw / 2, labelPaint.textSize / 2)
+            Matrix().apply { setRotate(a); postTranslate(x, y) }.mapRect(box)
+            if (!clear(box)) continue
+            named.add(t.text)
+            c.save()
+            c.rotate(a, x, y)
+            write(t.text, x, y)
+            c.restore()
+        }
+        setSize(11f)
+        for (t in tags) {
+            if (!t.house || !project(t)) continue
+            val x = pt[0]; val y = pt[1]
+            val tw = labelPaint.measureText(t.text)
+            if (clear(RectF(x - tw / 2, y - labelPaint.textSize / 2, x + tw / 2, y + labelPaint.textSize / 2))) write(t.text, x, y)
+        }
+        labelPaint.textAlign = Paint.Align.LEFT
+        haloPaint.textAlign = Paint.Align.LEFT
     }
 
     private fun drawSpeedSigns(c: Canvas, polys: List<MapStore.Poly>) {
@@ -538,7 +627,7 @@ class MapView(ctx: Context) : View(ctx) {
             }
             contourLabels.clear()
             if (rMpp < 120 && Dem.hasAny(context) && (showTerrain || showContours)) drawTerrain(c, w, h, cLat, cLon, kx, ky)
-            drawLines(c, byType[MapStore.T_WATER], Color.parseColor("#AAD3DF"), maxOf(2f, (3f / rMpp).toFloat()), null, w, h, cLat, cLon, kx, ky)
+            drawLines(c, byType[MapStore.T_WATER], Pal.of("#AAD3DF", "#14303D"), maxOf(2f, (3f / rMpp).toFloat()), null, w, h, cLat, cLon, kx, ky)
             // detail layer: buildings, house numbers, businesses (only when zoomed in)
             val detail = ArrayList<MapStore.Poly>()
             if (rMpp < 5) {
@@ -550,31 +639,16 @@ class MapView(ctx: Context) : View(ctx) {
             if (rMpp < 3) {
                 val blds = ArrayList<MapStore.Poly>()
                 for (p in detail) if (p.type == MapStore.T_BUILD && p.lat.size >= 3) blds.add(p)
-                if (tilt) blds.sortByDescending { sx((it.minLon + it.maxLon) / 2) * upX + sy((it.minLat + it.maxLat) / 2) * upY }   // far first
+                // flat footprints in both views: no walls, no shadows
+                fillPaint.color = Pal.of("#D9D4CF", "#1D1D21")
+                paint.color = Pal.of("#B1AAA3", "#34343A")
                 paint.strokeWidth = 1.5f
                 var nb = 0
-                path.reset(); wallPath.reset()
+                path.reset()
                 for (p in blds) {
-                    var dyPx = 0f
-                    if (tilt) {
-                        val hm = if (p.speed > 0) p.speed.toFloat() else 9f
-                        dyPx = (hm / rMpp * 1.9).toFloat().coerceAtMost(420f)
-                    }
-                    val n = p.lat.size
-                    for (i in 0 until n) {
-                        val x = sx(p.lon[i]); val y = sy(p.lat[i])
-                        if (tilt) {
-                            val j = if (i + 1 < n) i + 1 else 0
-                            val x2 = sx(p.lon[j]); val y2 = sy(p.lat[j])
-                            wallPath.moveTo(x, y); wallPath.lineTo(x2, y2); wallPath.lineTo(x2 + upX * dyPx, y2 + upY * dyPx); wallPath.lineTo(x + upX * dyPx, y + upY * dyPx); wallPath.close()
-                        }
-                        if (i == 0) path.moveTo(x + upX * dyPx, y + upY * dyPx) else path.lineTo(x + upX * dyPx, y + upY * dyPx)
-                    }
+                    for (i in p.lat.indices) if (i == 0) path.moveTo(sx(p.lon[i]), sy(p.lat[i])) else path.lineTo(sx(p.lon[i]), sy(p.lat[i]))
                     path.close()
-                    if (++nb >= (if (tilt) 40 else 250)) {
-                        if (tilt) { fillPaint.color = Color.parseColor("#C6BBB0"); c.drawPath(wallPath, fillPaint); wallPath.reset() }
-                        fillPaint.color = Color.parseColor(if (tilt) "#E3DBD2" else "#D9D0C9")
-                        paint.color = Color.parseColor("#B3A89D")
+                    if (++nb >= 250) {
                         c.drawPath(path, fillPaint)
                         c.drawPath(path, paint)
                         path.reset()
@@ -582,20 +656,17 @@ class MapView(ctx: Context) : View(ctx) {
                     }
                 }
                 if (nb > 0) {
-                    if (tilt) { fillPaint.color = Color.parseColor("#C6BBB0"); c.drawPath(wallPath, fillPaint) }
-                    fillPaint.color = Color.parseColor(if (tilt) "#E3DBD2" else "#D9D0C9")
-                    paint.color = Color.parseColor("#B3A89D")
                     c.drawPath(path, fillPaint)
                     c.drawPath(path, paint)
                 }
-                path.reset(); wallPath.reset()
+                path.reset()
             }
             val trailDash = DashPathEffect(floatArrayOf(14f, 10f), 0f)
-            drawLines(c, byType[MapStore.T_TRAIL], Color.parseColor("#B88A5A"), 3f, trailDash, w, h, cLat, cLon, kx, ky)
+            drawLines(c, byType[MapStore.T_TRAIL], Pal.of("#B88A5A", "#6B5238"), 3f, trailDash, w, h, cLat, cLon, kx, ky)
             // dirt roads: two-track look
             val dirtPx = maxOf(5f, (4f / rMpp).toFloat())
-            drawLines(c, byType[MapStore.T_DIRT], Color.parseColor("#C8A96E"), dirtPx + 2f, null, w, h, cLat, cLon, kx, ky)
-            drawLines(c, byType[MapStore.T_DIRT], Color.parseColor("#F2EFE9"), dirtPx - 2f, null, w, h, cLat, cLon, kx, ky)
+            drawLines(c, byType[MapStore.T_DIRT], Pal.of("#C8A96E", "#6B5A3A"), dirtPx + 2f, null, w, h, cLat, cLon, kx, ky)
+            drawLines(c, byType[MapStore.T_DIRT], bg, dirtPx - 2f, null, w, h, cLat, cLon, kx, ky)
             // paved roads, small to big
             for (t in intArrayOf(5, 4, 3, 2, 1, 0)) {
                 val px = maxOf(3f, (widthM[t] / rMpp).toFloat())
@@ -627,12 +698,12 @@ class MapView(ctx: Context) : View(ctx) {
             val roads = ArrayList<MapStore.Poly>()
             for (t in 0..8) roads.addAll(byType[t])
             roads.sortBy { it.type }
-            run {
+            if (tilt) collectTags(roads, detail, cLat, cLon, kx, ky, w, h)
+            else {
                 drawStreetNames(c, roads)
                 if (rMpp < 3) drawSpeedSigns(c, roads)
-                // the tilted view reaches far ahead: numbers and business dots would bury the road
-                if (!tilt && rMpp < 2.5) drawHouseNumbers(c, detail)
-                if (!tilt && rMpp < 5) drawBusinesses(c, detail)
+                if (rMpp < 2.5) drawHouseNumbers(c, detail)
+                if (rMpp < 5) drawBusinesses(c, detail)
             }
             drawPlaces(c, byType[MapStore.T_PLACE])
             drawContourLabels(c)
@@ -661,13 +732,16 @@ class MapView(ctx: Context) : View(ctx) {
         renderExec.execute {
             var out: Bitmap? = null
             var far: Bitmap? = null
+            var near: List<Tag> = emptyList()
             try {
+                newTags.clear()
                 out = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565)
                 renderMap(Canvas(out), bw.toFloat(), bh.toFloat(), lat, lon, m, head)
+                near = ArrayList(newTags)   // the far layer adds no text
                 if (wantFar) {
                     // coarse layer behind the sharp one so the 3D view reaches toward the horizon
                     try {
-                        val fw2 = (bw * 0.7f).toInt(); val fh2 = (bh * 1.5f).toInt()
+                        val fw2 = (bw * 0.8f).toInt(); val fh2 = (bh * 1.2f).toInt()
                         far = Bitmap.createBitmap(fw2, fh2, Bitmap.Config.RGB_565)
                         renderMap(Canvas(far), fw2.toFloat(), fh2.toFloat(), lat, lon, m * farFactor, head)
                     } catch (t: Throwable) { far?.recycle(); far = null }
@@ -677,11 +751,13 @@ class MapView(ctx: Context) : View(ctx) {
             }
             val result = out
             val farResult = far
+            val tagResult = near
             val done = Runnable {
                 val old = bmp
                 val oldFar = fbmp
                 if (result != null) {
                     bmp = result; bmpLat = lat; bmpLon = lon; bmpMpp = m; bmpHeading = head
+                    tags = tagResult
                     fbmp = farResult; fLat = lat; fLon = lon; fMpp = m * farFactor
                     old?.recycle()
                     oldFar?.recycle()
@@ -705,7 +781,7 @@ class MapView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
-        c.drawColor(if (tilt) sky else bg)
+        c.drawColor(bg)
         val w = width.toFloat()
         val h = height.toFloat()
         if (tilt) { c.save(); c.concat(tiltMatrix(w, h)) }
@@ -834,7 +910,10 @@ class MapView(ctx: Context) : View(ctx) {
             c.restore()
         }
         if (turned) c.restore()
-        if (tilt) c.restore()
+        if (tilt) {
+            c.restore()
+            if (hasMaps) drawTags(c, w, h, cLat, cLon, kx, ky)
+        }
         onView?.invoke()
     }
 

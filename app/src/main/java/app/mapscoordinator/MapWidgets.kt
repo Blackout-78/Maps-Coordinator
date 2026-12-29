@@ -19,9 +19,9 @@ class CompassView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val x = width / 2f; val y = height / 2f
         val r = width / 2f - 2 * d
-        p.style = Paint.Style.FILL; p.color = Color.WHITE
+        p.style = Paint.Style.FILL; p.color = Pal.card
         c.drawCircle(x, y, r, p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; p.color = Color.parseColor("#777777")
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; p.color = Pal.ring
         c.drawCircle(x, y, r, p)
         c.save()
         c.rotate(-bearingUp, x, y)
@@ -30,7 +30,7 @@ class CompassView(ctx: Context) : View(ctx) {
         p.color = Color.parseColor("#9E1B1B"); c.drawPath(needle, p)
         needle.reset(); needle.moveTo(x, y + r * 0.72f); needle.lineTo(x - r * 0.24f, y); needle.lineTo(x + r * 0.24f, y); needle.close()
         p.color = Color.parseColor("#999999"); c.drawPath(needle, p)
-        p.color = Color.parseColor("#9E1B1B"); p.textSize = 11 * d; p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
+        p.color = Pal.redText; p.textSize = 11 * d; p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
         c.drawText("N", x, y - r * 0.56f, p)
         c.restore()
     }
@@ -55,9 +55,9 @@ class ScaleView(ctx: Context) : View(ctx) {
         val w = (metres / mpp).toFloat().coerceAtMost(max)
         val x = width / 2f; val y = height - 6 * d
         p.textSize = 12 * d
-        p.style = Paint.Style.STROKE; p.strokeWidth = 3 * d; p.color = Color.WHITE
+        p.style = Paint.Style.STROKE; p.strokeWidth = 3 * d; p.color = Pal.of("#FFFFFF", "#0B0B0D")
         c.drawText(label, x, y - 9 * d, p)
-        p.style = Paint.Style.FILL; p.color = Color.parseColor("#111111")
+        p.style = Paint.Style.FILL; p.color = Pal.ink
         c.drawText(label, x, y - 9 * d, p)
         p.strokeWidth = 2 * d
         c.drawLine(x - w / 2, y, x + w / 2, y, p)
