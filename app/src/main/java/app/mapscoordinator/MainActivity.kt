@@ -274,7 +274,10 @@ class MainActivity : Activity(), LocationListener {
         box.addView(scaleBar, FrameLayout.LayoutParams(dp(92), dp(34), Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(130) })
 
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-        viewButton = roundButton("Show 3D", Color.WHITE, ACCENT) { map.tilt = !map.tilt }.apply { textSize = 13f; typeface = Typeface.DEFAULT_BOLD }
+        viewButton = roundButton("Show 3D", Color.WHITE, ACCENT) {
+            if (!map.tilt && map.mpp < 0.4) map.mpp = 0.4   // closer than this the 3D view is mostly empty ground
+            map.tilt = !map.tilt
+        }.apply { textSize = 13f; typeface = Typeface.DEFAULT_BOLD }
         val r1 = LinearLayout(this)
         r1.addView(viewButton, LinearLayout.LayoutParams(dp(86), dp(48)))
         r1.addView(roundButton("+", Color.WHITE, ACCENT) { map.zoomBy(1.6) }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { leftMargin = dp(8) })
