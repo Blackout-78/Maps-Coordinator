@@ -35,6 +35,7 @@ class MainActivity : Activity(), LocationListener {
         const val REQ_PERM = 1
         const val REQ_PICK = 2
         const val REQ_DEM = 3
+        const val REQ_PHOTO = 4
         const val M2FT = 3.28084
         const val RELEASES_URL = "https://github.com/Blackout-78/Maps-Coordinator/releases"
         val BG get() = Pal.of("#F2EFE9", "#0B0B0D")
@@ -66,6 +67,9 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var magTag: TextView
     private lateinit var posTag: TextView
     private lateinit var gridButton: Button
+    private lateinit var photoButton: Button
+    private lateinit var photoTag: TextView
+    private lateinit var photoStats: TextView
     private var posOpen = false
     private lateinit var menuView: View
     private lateinit var mapsView: LinearLayout
@@ -241,6 +245,7 @@ class MainActivity : Activity(), LocationListener {
         setContentView(root)
         refreshMapState()
         refreshDemState()
+        loadPhotos()
         if (!MapStore.hasAny(this)) showMapList(true) else openRegion(null)
         bars()
         requestLocation()
@@ -266,6 +271,11 @@ class MainActivity : Activity(), LocationListener {
     private fun buildControls(): FrameLayout {
         val box = FrameLayout(this)
         val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        photoTag = label("", 11f, TEXT, true).apply {
+            background = rounded(CARD, 4); setPadding(dp(8), dp(2), dp(8), dp(2))
+            visibility = View.GONE
+        }
+        left.addView(photoTag, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(6) })
         left.addView(label(stamp(), 11f, SUB).apply {
             background = rounded(CARD, 4); setPadding(dp(8), dp(2), dp(8), dp(2))
         }, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(8) })
@@ -307,6 +317,76 @@ class MainActivity : Activity(), LocationListener {
         // just above the zoom buttons, in the middle; the open tag grows upward
         box.addView(posTag, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(178) })
         return box
+    }
+
+    private fun setPhoto(on: Boolean) {
+        map.photo = on && Photos.ready
+        photoButton.text = if (map.photo) "Show map" else "Show photo"
+        photoTag.text = "Photo set ${Photos.year}"
+        photoTag.visibility = if (map.photo && Photos.year.isNotEmpty()) View.VISIBLE else View.GONE
+        if (Photos.ready) getSharedPreferences("display", Context.MODE_PRIVATE).edit().putBoolean("photo", on).apply()
+    }
+
+    private fun loadPhotos() {
+        Photos.open(this)
+        setPhoto(getSharedPreferences("display", Context.MODE_PRIVATE).getBoolean("photo", true))
+        val all = Photos.files(this)
+        val gb = all.sumOf { it.length() } / 1e9
+        photoStats.text = if (Photos.ready) "Photo files on this phone: ${all.size} · ${"%.1f".format(gb)} GB" else "No photos added."
+    }
+
+    private fun pickPhoto() {
+        Toast.makeText(this, "Pick the photo files (.mbtiles). Press and hold to pick several.", Toast.LENGTH_LONG).show()
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        startActivityForResult(i, REQ_PHOTO)
+    }
+
+    private fun startPhotoImport(uris: List<Uri>) {
+        progressView.text = "Adding photos…"
+        progressView.visibility = View.VISIBLE
+        thread {
+            var error: String? = null
+            for ((n, uri) in uris.withIndex()) {
+                runOnUiThread { progressView.text = "Adding photos… file ${n + 1} of ${uris.size}" }
+                error = addPhotoFile(uri)
+                if (error != null) break
+            }
+            runOnUiThread {
+                progressView.visibility = View.GONE
+                if (error != null) Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                else getSharedPreferences("display", Context.MODE_PRIVATE).edit().putBoolean("photo", true).apply()
+                loadPhotos()
+            }
+        }
+    }
+
+    /** Copies one photo file into the app, under its own name so adding it again replaces it. Null when it worked. */
+    private fun addPhotoFile(uri: Uri): String? {
+        var name = "photos"
+        var size = 0L
+        contentResolver.query(uri, null, null, null, null)?.use {
+            if (it.moveToFirst()) {
+                val n = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                val z = it.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                if (n >= 0) name = it.getString(n) ?: name
+                if (z >= 0) size = it.getLong(z)
+            }
+        }
+        name = name.removeSuffix(".mbtiles").replace(Regex("[^A-Za-z0-9._-]"), "_") + ".mbtiles"
+        val dir = Photos.folder(this)
+        if (dir.usableSpace < size + 200_000_000L) return "Not enough free space for $name."
+        val part = java.io.File(dir, "$name.part")
+        return try {
+            contentResolver.openInputStream(uri)!!.use { input -> part.outputStream().use { input.copyTo(it, 1 shl 16) } }
+            if (!Photos.isPhotoFile(part)) "$name is not a photo file."
+            else if (part.renameTo(java.io.File(dir, name))) null else "Could not save $name."
+        } catch (e: Exception) {
+            "Could not add $name. Check free space."
+        } finally {
+            part.delete()
+        }
     }
 
     private fun setGrid(on: Boolean) {
@@ -589,6 +669,16 @@ class MainActivity : Activity(), LocationListener {
             refreshDemState()
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         col.addView(eCard)
+
+        section("AERIAL PHOTOS")
+        val aCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(14), dp(12), dp(14), dp(12)) }
+        photoStats = label("No photos added.", 14f, TEXT, true)
+        aCard.addView(photoStats)
+        aCard.addView(label("Photos: USDA and USGS, The National Map.", 12f, SUB).apply { setPadding(0, dp(4), 0, dp(8)) })
+        aCard.addView(button("Import photo files", true) { showSettings(false); pickPhoto() })
+        aCard.addView(button("Delete photos", false) { Photos.close(); Photos.folder(this).deleteRecursively(); loadPhotos() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        col.addView(aCard)
 
         section("CREDITS")
         val cCard = LinearLayout(this).apply {
@@ -1185,7 +1275,13 @@ class MainActivity : Activity(), LocationListener {
         speedSign.addView(speedNow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
         navThen = label("", 13f, TEXT, true).apply { background = card(); setPadding(dp(10), dp(6), dp(10), dp(6)); visibility = View.GONE }
         speedSign.addView(navThen, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-        under.addView(speedSign, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP))
+        val rcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+        photoButton = roundButton("Show photo", CARD, Pal.redText) {
+            if (Photos.ready) setPhoto(!map.photo) else pickPhoto()
+        }.apply { textSize = 13f; typeface = Typeface.DEFAULT_BOLD }
+        rcol.addView(speedSign, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(10) })   // no margin while hidden
+        rcol.addView(photoButton, LinearLayout.LayoutParams(dp(108), dp(42)))
+        under.addView(rcol, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP))
         top.addView(under, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(12), dp(14), 0) })
         mapScreen.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
@@ -1609,6 +1705,11 @@ class MainActivity : Activity(), LocationListener {
         if (requestCode == REQ_PICK && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             startImport(uri)
+        }
+        if (requestCode == REQ_PHOTO && resultCode == RESULT_OK) {
+            val clip = data?.clipData
+            val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data?.data)
+            if (uris.isNotEmpty()) startPhotoImport(uris)
         }
         if (requestCode == REQ_DEM && resultCode == RESULT_OK) {
             val uris = ArrayList<Uri>()

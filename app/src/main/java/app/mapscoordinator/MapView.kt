@@ -40,6 +40,10 @@ class MapView(ctx: Context) : View(ctx) {
     var showContours = true
     var tilt = false
         set(t) { field = t; bmp = null; fbmp = null; mapDirty = true; invalidate() }
+    /** Aerial photo background. Street names are then drawn upright on top of it. */
+    var photo = false
+        set(v) { field = v; bmp = null; fbmp = null; mapDirty = true; invalidate() }
+    @Volatile private var namesOnTop = false   // read by the render thread
     var showGrid = true
         set(v) { field = v; invalidate() }
     var route: List<Route.Wp> = emptyList()
@@ -416,7 +420,7 @@ class MapView(ctx: Context) : View(ctx) {
 
     /** Street names and house numbers, upright and full size on top of the tilted map. */
     private fun drawTags(c: Canvas, w: Float, h: Float, cLat: Double, cLon: Double, kx: Double, ky: Double) {
-        val m = Matrix(tiltMatrix(w, h))
+        val m = if (tilt) Matrix(tiltMatrix(w, h)) else Matrix()
         m.preRotate(-hd(), w / 2, h / 2)
         val turn = Matrix().apply { setRotate(-hd(), w / 2, h / 2) }
         val pt = FloatArray(4)
@@ -672,7 +676,7 @@ class MapView(ctx: Context) : View(ctx) {
             val roads = ArrayList<MapStore.Poly>()
             for (t in 0..8) roads.addAll(byType[t])
             roads.sortBy { it.type }
-            if (tilt) collectTags(roads, detail, cLat, cLon, kx, ky, w, h)
+            if (namesOnTop) collectTags(roads, detail, cLat, cLon, kx, ky, w, h)
             else {
                 // zoomed out: names only. Closer: buildings and place names. Closest: building numbers.
                 drawStreetNames(c, roads)
@@ -702,6 +706,7 @@ class MapView(ctx: Context) : View(ctx) {
         val lon = centerLon
         val m = mpp
         val wantFar = tilt
+        namesOnTop = tilt || photo
         val head = hd()
         renderExec.execute {
             var out: Bitmap? = null
@@ -813,6 +818,7 @@ class MapView(ctx: Context) : View(ctx) {
             if (needs) requestRender()
         }
 
+        if (photo && hasMaps) drawPhotos(c, w, h, cLat, cLon, kx, ky)
         if (showGrid && hasMaps) drawGrid(c, w, h, cLat, cLon, kx, ky)
 
         if (choices.isNotEmpty() && nav == null) {
@@ -886,11 +892,38 @@ class MapView(ctx: Context) : View(ctx) {
             c.restore()
         }
         if (turned) c.restore()
-        if (tilt) {
-            c.restore()
-            if (hasMaps) drawTags(c, w, h, cLat, cLon, kx, ky)
-        }
+        if (tilt) c.restore()
+        if ((tilt || photo) && hasMaps) drawTags(c, w, h, cLat, cLon, kx, ky)
         onView?.invoke()
+    }
+
+    private val photoDst = RectF()
+
+    /** The photo tiles over the map. Where the file has no picture, the map shows. */
+    private fun drawPhotos(c: Canvas, w: Float, h: Float, cLat: Double, cLon: Double, kx: Double, ky: Double) {
+        if (!Photos.ready) return
+        // half-size of the area to cover, in map pixels: more when the map is turned or tilted
+        val half = hypot(w, h) / 2
+        val rx = if (tilt) half * 3 else if (hd() != 0f) half else w / 2
+        val ry = if (tilt) half * 3 else if (hd() != 0f) half else h / 2
+        var z = PhotoMath.zoom(mpp, centerLat, Photos.minZoom, Photos.maxZoom)
+        var x0: Int; var x1: Int; var y0: Int; var y1: Int
+        while (true) {
+            x0 = PhotoMath.tileX((cLon - rx / kx) / 1e7, z); x1 = PhotoMath.tileX((cLon + rx / kx) / 1e7, z)
+            y0 = PhotoMath.tileY((cLat + ry / ky) / 1e7, z); y1 = PhotoMath.tileY((cLat - ry / ky) / 1e7, z)
+            if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 120 || z <= Photos.minZoom) break
+            z--
+        }
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) > 400) return   // zoomed far past the photos: show the map
+        for (x in x0..x1) for (y in y0..y1) {
+            val tile = Photos.tile(z, x, y) { postInvalidate() } ?: continue
+            photoDst.set(
+                (w / 2 + (PhotoMath.lon(x, z) * 1e7 - cLon) * kx).toFloat(),
+                (h / 2 - (PhotoMath.lat(y, z) * 1e7 - cLat) * ky).toFloat(),
+                (w / 2 + (PhotoMath.lon(x + 1, z) * 1e7 - cLon) * kx).toFloat() + 0.7f,   // no hairline gaps
+                (h / 2 - (PhotoMath.lat(y + 1, z) * 1e7 - cLat) * ky).toFloat() + 0.7f)
+            c.drawBitmap(tile, null, photoDst, bmpPaint)
+        }
     }
 
     /** Red military (MGRS) grid lines: 1 km squares, 100 m zoomed in, 10 and 100 km zoomed out. */
