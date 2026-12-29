@@ -43,7 +43,7 @@ class MapView(ctx: Context) : View(ctx) {
     private val wallPath = Path()
     private val roofPath = Path()
     private val glyph = Path()
-    private val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0E1424"); typeface = Typeface.DEFAULT_BOLD }
+    private val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#111111"); typeface = Typeface.DEFAULT_BOLD }
     private val routePath = Path()
     init { Dem.use(ctx) }
     var showLanes = true
@@ -67,7 +67,8 @@ class MapView(ctx: Context) : View(ctx) {
     private val navPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val navFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
-    private fun hd(): Float = if (navMode) heading else 0f
+    private fun hd(): Float = if (navMode && !northUp) heading else 0f
+    fun bearingUp(): Float = hd()
     @Volatile private var upX = 0f
     @Volatile private var upY = -1f
     private var bmpHeading = 0f
@@ -85,6 +86,11 @@ class MapView(ctx: Context) : View(ctx) {
     var myBearing = -1f
     var myAccuracy = 0f
     var onUserPan: (() -> Unit)? = null
+    /** Called after each frame so the compass and scale bar can follow. */
+    var onView: (() -> Unit)? = null
+    /** Driving with north held at the top (compass tapped). */
+    var northUp = false
+        set(v) { field = v; redraw() }
     var hasMaps = false
         set(v) { field = v; mapDirty = true; if (!v) bmp = null; invalidate() }
     private var interacting = false
@@ -119,7 +125,9 @@ class MapView(ctx: Context) : View(ctx) {
     private fun postDirty() { removeCallbacks(dirtyRun); postDelayed(dirtyRun, 150) }
     private val exec = Executors.newSingleThreadExecutor()
 
-    private val bg = Color.parseColor("#0E1424")
+    private val bg = Color.parseColor("#F2EFE9")
+    private val sky = Color.parseColor("#CFE4F2")
+    private val red = Color.parseColor("#9E1B1B")
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -127,16 +135,19 @@ class MapView(ctx: Context) : View(ctx) {
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#C5D0EA")
+        color = Color.parseColor("#444444")
         textSize = 15f * resources.displayMetrics.scaledDensity
         textAlign = Paint.Align.CENTER
     }
     private val path = Path()
 
-    private val casing = Color.parseColor("#0A0F1C")
+    private val casings = intArrayOf(
+        Color.parseColor("#C24E6B"), Color.parseColor("#C8964F"), Color.parseColor("#AFB872"),
+        Color.parseColor("#BBBBBB"), Color.parseColor("#BBBBBB"), Color.parseColor("#BBBBBB")
+    )
     private val roadFill = intArrayOf(
-        Color.parseColor("#5A6FA8"), Color.parseColor("#4E639C"), Color.parseColor("#44578C"),
-        Color.parseColor("#3C4D7E"), Color.parseColor("#34436F"), Color.parseColor("#2E3B63")
+        Color.parseColor("#E892A2"), Color.parseColor("#FCD6A4"), Color.parseColor("#F7FABF"),
+        Color.WHITE, Color.WHITE, Color.WHITE
     )
     private val widthM = floatArrayOf(14f, 11f, 9f, 8f, 7f, 4f)
 
@@ -155,9 +166,15 @@ class MapView(ctx: Context) : View(ctx) {
         }
 
         override fun onLongPress(e: MotionEvent) {
-            if (tilt || navMode) return
-            val lat = centerLat - (e.y - height / 2f) * mpp / 110574.0
-            val lon = centerLon + (e.x - width / 2f) * mpp / (111320.0 * cos(Math.toRadians(centerLat)))
+            if (navMode) return
+            val pt = floatArrayOf(e.x, e.y)
+            if (tilt) {
+                val inv = Matrix()
+                if (!tiltMatrix(width.toFloat(), height.toFloat()).invert(inv)) return
+                inv.mapPoints(pt)
+            }
+            val lat = centerLat - (pt[1] - height / 2f) * mpp / 110574.0
+            val lon = centerLon + (pt[0] - width / 2f) * mpp / (111320.0 * cos(Math.toRadians(centerLat)))
             onLongPress?.invoke(lat, lon)
         }
     })
@@ -276,7 +293,10 @@ class MapView(ctx: Context) : View(ctx) {
             } else if (p.type == MapStore.T_PLACE) places.add(p)
         }
         val wd = floatArrayOf(3.5f, 2.6f, 2f, 1.4f)
-        for (t in intArrayOf(3, 2, 1, 0)) drawLines(c, byType[t], roadFill[t], wd[t] * dens, null)
+        for (t in intArrayOf(3, 2, 1, 0)) {
+            drawLines(c, byType[t], casings[t], wd[t] * dens + 2f, null)
+            drawLines(c, byType[t], roadFill[t], wd[t] * dens, null)
+        }
         placed.clear()
         drawPlaces(c, places)
     }
@@ -284,12 +304,12 @@ class MapView(ctx: Context) : View(ctx) {
     // ---- labels ----
     private val dens = resources.displayMetrics.scaledDensity
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#E6ECFA")
+        color = Color.parseColor("#333333")
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.LEFT
     }
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#0E1424")
+        color = Color.WHITE
         typeface = Typeface.DEFAULT_BOLD
         style = Paint.Style.STROKE
         strokeWidth = 4f
@@ -518,7 +538,7 @@ class MapView(ctx: Context) : View(ctx) {
             }
             contourLabels.clear()
             if (rMpp < 120 && Dem.hasAny(context) && (showTerrain || showContours)) drawTerrain(c, w, h, cLat, cLon, kx, ky)
-            drawLines(c, byType[MapStore.T_WATER], Color.parseColor("#3B6FA0"), maxOf(2f, (3f / rMpp).toFloat()), null, w, h, cLat, cLon, kx, ky)
+            drawLines(c, byType[MapStore.T_WATER], Color.parseColor("#AAD3DF"), maxOf(2f, (3f / rMpp).toFloat()), null, w, h, cLat, cLon, kx, ky)
             // detail layer: buildings, house numbers, businesses (only when zoomed in)
             val detail = ArrayList<MapStore.Poly>()
             if (rMpp < 5) {
@@ -552,9 +572,9 @@ class MapView(ctx: Context) : View(ctx) {
                     }
                     path.close()
                     if (++nb >= (if (tilt) 40 else 250)) {
-                        if (tilt) { fillPaint.color = Color.parseColor("#232C4C"); c.drawPath(wallPath, fillPaint); wallPath.reset() }
-                        fillPaint.color = Color.parseColor(if (tilt) "#34426E" else "#1A2340")
-                        paint.color = Color.parseColor("#3A4670")
+                        if (tilt) { fillPaint.color = Color.parseColor("#C6BBB0"); c.drawPath(wallPath, fillPaint); wallPath.reset() }
+                        fillPaint.color = Color.parseColor(if (tilt) "#E3DBD2" else "#D9D0C9")
+                        paint.color = Color.parseColor("#B3A89D")
                         c.drawPath(path, fillPaint)
                         c.drawPath(path, paint)
                         path.reset()
@@ -562,9 +582,9 @@ class MapView(ctx: Context) : View(ctx) {
                     }
                 }
                 if (nb > 0) {
-                    if (tilt) { fillPaint.color = Color.parseColor("#232C4C"); c.drawPath(wallPath, fillPaint) }
-                    fillPaint.color = Color.parseColor(if (tilt) "#34426E" else "#1A2340")
-                    paint.color = Color.parseColor("#3A4670")
+                    if (tilt) { fillPaint.color = Color.parseColor("#C6BBB0"); c.drawPath(wallPath, fillPaint) }
+                    fillPaint.color = Color.parseColor(if (tilt) "#E3DBD2" else "#D9D0C9")
+                    paint.color = Color.parseColor("#B3A89D")
                     c.drawPath(path, fillPaint)
                     c.drawPath(path, paint)
                 }
@@ -575,11 +595,11 @@ class MapView(ctx: Context) : View(ctx) {
             // dirt roads: two-track look
             val dirtPx = maxOf(5f, (4f / rMpp).toFloat())
             drawLines(c, byType[MapStore.T_DIRT], Color.parseColor("#C8A96E"), dirtPx + 2f, null, w, h, cLat, cLon, kx, ky)
-            drawLines(c, byType[MapStore.T_DIRT], Color.parseColor("#1B2A30"), dirtPx - 2f, null, w, h, cLat, cLon, kx, ky)
+            drawLines(c, byType[MapStore.T_DIRT], Color.parseColor("#F2EFE9"), dirtPx - 2f, null, w, h, cLat, cLon, kx, ky)
             // paved roads, small to big
             for (t in intArrayOf(5, 4, 3, 2, 1, 0)) {
                 val px = maxOf(3f, (widthM[t] / rMpp).toFloat())
-                drawLines(c, byType[t], casing, px + 3f, null, w, h, cLat, cLon, kx, ky)
+                drawLines(c, byType[t], casings[t], px + 3f, null, w, h, cLat, cLon, kx, ky)
                 drawLines(c, byType[t], roadFill[t], px, null, w, h, cLat, cLon, kx, ky)
             }
             if (bridges.isNotEmpty()) drawBridges(c, bridges, w, h, cLat, cLon, kx, ky)
@@ -610,8 +630,9 @@ class MapView(ctx: Context) : View(ctx) {
             run {
                 drawStreetNames(c, roads)
                 if (rMpp < 3) drawSpeedSigns(c, roads)
-                if (rMpp < 2.5) drawHouseNumbers(c, detail)
-                if (rMpp < 5) drawBusinesses(c, detail)
+                // the tilted view reaches far ahead: numbers and business dots would bury the road
+                if (!tilt && rMpp < 2.5) drawHouseNumbers(c, detail)
+                if (!tilt && rMpp < 5) drawBusinesses(c, detail)
             }
             drawPlaces(c, byType[MapStore.T_PLACE])
             drawContourLabels(c)
@@ -684,12 +705,12 @@ class MapView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
-        c.drawColor(bg)
+        c.drawColor(if (tilt) sky else bg)
         val w = width.toFloat()
         val h = height.toFloat()
         if (tilt) { c.save(); c.concat(tiltMatrix(w, h)) }
-        val turned = navMode && heading != 0f
-        if (turned) { c.save(); c.rotate(-heading, w / 2, h / 2) }
+        val turned = hd() != 0f
+        if (turned) { c.save(); c.rotate(-hd(), w / 2, h / 2) }
         val cosLat = cos(Math.toRadians(centerLat))
         val cLat = centerLat * 1e7
         val cLon = centerLon * 1e7
@@ -743,11 +764,12 @@ class MapView(ctx: Context) : View(ctx) {
         }
 
         if (choices.isNotEmpty() && nav == null) {
-            for (i in choices.indices) if (i != choiceSel) drawNavLine(c, choices[i], 0.0, Color.parseColor("#7C89A1"), w, h, cLat, cLon, kx, ky, false)
-            if (choiceSel in choices.indices) drawNavLine(c, choices[choiceSel], 0.0, Color.parseColor("#4F9BFF"), w, h, cLat, cLon, kx, ky, false)
-            if (choiceTags) for (i in choices.indices) drawTag(c, choices[i], i, w, h, cLat, cLon, kx, ky)
+            val grey = Color.parseColor("#8A8A8A")
+            for (i in choices.indices) if (i != choiceSel) drawNavLine(c, choices[i], 0.0, grey, w, h, cLat, cLon, kx, ky, false)
+            if (choiceSel in choices.indices) drawNavLine(c, choices[choiceSel], 0.0, red, w, h, cLat, cLon, kx, ky, false)
+            if (choiceTags && choices.size > 1) for (i in choices.indices) drawTag(c, choices[i], i, w, h, cLat, cLon, kx, ky)
         }
-        nav?.let { drawNavLine(c, it, navAlong, Color.parseColor("#4F9BFF"), w, h, cLat, cLon, kx, ky, true) }
+        nav?.let { drawNavLine(c, it, navAlong, red, w, h, cLat, cLon, kx, ky, true) }
 
         if (route.isNotEmpty()) {
             routePath.reset()
@@ -760,19 +782,19 @@ class MapView(ctx: Context) : View(ctx) {
             if (route.size > 1) {
                 paint.pathEffect = null
                 paint.strokeWidth = 7f
-                paint.color = Color.parseColor("#0A0F1C")
+                paint.color = Color.WHITE
                 c.drawPath(routePath, paint)
                 paint.strokeWidth = 4.5f
-                paint.color = Color.parseColor("#2F9BFF")
+                paint.color = Color.parseColor("#37474F")
                 c.drawPath(routePath, paint)
             }
             numPaint.textSize = 12f * dens
             for (i in route.indices) {
                 val x = pts[i * 2]; val y = pts[i * 2 + 1]
                 if (x < -40 || x > w + 40 || y < -40 || y > h + 40) continue
-                gpsFill.color = Color.parseColor("#0A0F1C")
+                gpsFill.color = Color.parseColor("#37474F")
                 c.drawCircle(x, y, 16f * dens, gpsFill)
-                gpsFill.color = Color.parseColor("#EAF0FF")
+                gpsFill.color = Color.WHITE
                 c.drawCircle(x, y, 13f * dens, gpsFill)
                 val t = (i + 1).toString()
                 val tw = numPaint.measureText(t)
@@ -780,13 +802,10 @@ class MapView(ctx: Context) : View(ctx) {
             }
         }
 
-        if (hasMark) {
+        if (hasMark && nav == null && choices.isEmpty()) {
             val mx = (w / 2 + (markLon * 1e7 - cLon) * kx).toFloat()
             val my = (h / 2 - (markLat * 1e7 - cLat) * ky).toFloat()
-            gpsFill.color = Color.parseColor("#F2B632")
-            c.drawCircle(mx, my, 11f, gpsFill)
-            gpsFill.color = Color.parseColor("#0E1424")
-            c.drawCircle(mx, my, 4.5f, gpsFill)
+            drawPin(c, mx, my)
         }
 
         if (hasFix) {
@@ -794,26 +813,78 @@ class MapView(ctx: Context) : View(ctx) {
             val y = (h / 2 - (myLat * 1e7 - cLat) * ky).toFloat()
             val accPx = (myAccuracy / mpp).toFloat()
             if (accPx > 12f) {
-                gpsFill.color = Color.argb(40, 77, 163, 255)
+                gpsFill.color = Color.argb(35, 158, 27, 27)
                 c.drawCircle(x, y, accPx, gpsFill)
             }
             c.save()
             c.translate(x, y)
             if (myBearing >= 0f) c.rotate(myBearing)
+            gpsFill.color = Color.WHITE
+            gpsFill.setShadowLayer(3f * dens, 0f, dens, Color.argb(90, 0, 0, 0))
+            c.drawCircle(0f, 0f, 17f * dens, gpsFill)
+            gpsFill.clearShadowLayer()
             gpsPath.reset()
-            gpsPath.moveTo(0f, -22f)
-            gpsPath.lineTo(14f, 16f)
-            gpsPath.lineTo(0f, 9f)
-            gpsPath.lineTo(-14f, 16f)
+            gpsPath.moveTo(0f, -12f * dens)
+            gpsPath.lineTo(9f * dens, 10f * dens)
+            gpsPath.lineTo(0f, 5f * dens)
+            gpsPath.lineTo(-9f * dens, 10f * dens)
             gpsPath.close()
-            gpsFill.color = Color.parseColor("#EAF0FF")
+            gpsFill.color = red
             c.drawPath(gpsPath, gpsFill)
-            gpsFill.color = Color.parseColor("#4DA3FF")
-            c.drawCircle(0f, 0f, 6f, gpsFill)
             c.restore()
         }
         if (turned) c.restore()
         if (tilt) c.restore()
+        onView?.invoke()
+    }
+
+    /** Red pin with its tip on the spot. It stays upright when the map is turned. */
+    private fun drawPin(c: Canvas, x: Float, y: Float) {
+        c.save()
+        c.translate(x, y)
+        c.rotate(hd())
+        val d = dens
+        gpsPath.reset()
+        gpsPath.moveTo(0f, 0f)
+        gpsPath.cubicTo(-22f * d, -28f * d, -10f * d, -44f * d, 0f, -44f * d)
+        gpsPath.cubicTo(10f * d, -44f * d, 22f * d, -28f * d, 0f, 0f)
+        gpsPath.close()
+        gpsFill.color = red
+        c.drawPath(gpsPath, gpsFill)
+        gpsFill.color = Color.WHITE
+        c.drawCircle(0f, -29f * d, 6f * d, gpsFill)
+        c.restore()
+    }
+
+    /** White arrows along the trail, pointing the way to travel. */
+    private fun drawChevrons(c: Canvas, xs: FloatArray, ys: FloatArray, size: Float) {
+        val gap = 64f * dens
+        var next = gap / 2
+        var run = 0f
+        var drawn = 0
+        for (j in 1 until xs.size) {
+            val dx = xs[j] - xs[j - 1]; val dy = ys[j] - ys[j - 1]
+            val len = hypot(dx, dy)
+            if (len < 0.01f) continue
+            while (next <= run + len && drawn < 200) {
+                val f = (next - run) / len
+                val x = xs[j - 1] + dx * f; val y = ys[j - 1] + dy * f
+                if (x > -size && y > -height && x < width + size && y < height + size) {
+                    c.save()
+                    c.translate(x, y)
+                    c.rotate(Math.toDegrees(kotlin.math.atan2(dy, dx).toDouble()).toFloat())
+                    gpsPath.reset()
+                    gpsPath.moveTo(size, 0f); gpsPath.lineTo(-size, -size * 0.8f); gpsPath.lineTo(-size * 0.4f, 0f); gpsPath.lineTo(-size, size * 0.8f)
+                    gpsPath.close()
+                    gpsFill.color = Color.WHITE
+                    c.drawPath(gpsPath, gpsFill)
+                    c.restore()
+                    drawn++
+                }
+                next += gap
+            }
+            run += len
+        }
     }
 
     /**
@@ -851,25 +922,21 @@ class MapView(ctx: Context) : View(ctx) {
         for (j in 1 until cnt) navPath.lineTo(xs[j], ys[j])
         val p0 = r.polyAt(along)
         val laneM = if (p0 != null) Guidance.ROAD_M[p0.type.coerceIn(0, 7)] / maxOf(1, p0.lanes) else 3.5f
-        val core = if (lanes) (laneM * 0.55 / mpp).toFloat().coerceIn(6f * dens, 70f) else 5f * dens
-        navPaint.color = Color.argb(70, Color.red(color), Color.green(color), Color.blue(color))
-        navPaint.strokeWidth = core * 2.2f
-        c.drawPath(navPath, navPaint)
-        navPaint.color = Color.parseColor("#0A0F1C")
-        navPaint.strokeWidth = core + 3f
+        val core = if (lanes) (laneM * 0.55 / mpp).toFloat().coerceIn(6f * dens, 70f) else 7f * dens
+        navPaint.color = Color.WHITE
+        navPaint.strokeWidth = core + 4f * dens
         c.drawPath(navPath, navPaint)
         navPaint.color = color
         navPaint.strokeWidth = core
         c.drawPath(navPath, navPaint)
+        if (color == red) drawChevrons(c, xs, ys, (core * 0.34f).coerceAtMost(9f * dens))
+        val ex = xs[cnt - 1]; val ey = ys[cnt - 1]
         if (!lanes) {
-            // end flag
-            val ex = xs[cnt - 1]; val ey = ys[cnt - 1]
-            gpsFill.color = Color.parseColor("#0A0F1C"); c.drawCircle(ex, ey, 11f * dens, gpsFill)
-            gpsFill.color = Color.parseColor("#C93B3B"); c.drawCircle(ex, ey, 8f * dens, gpsFill)
-        } else {
-            val ex = xs[cnt - 1]; val ey = ys[cnt - 1]
-            gpsFill.color = Color.parseColor("#C93B3B"); c.drawCircle(ex, ey, 8f * dens, gpsFill)
+            // start circle
+            gpsFill.color = color; c.drawCircle(xs[0], ys[0], 11f * dens, gpsFill)
+            gpsFill.color = Color.WHITE; c.drawCircle(xs[0], ys[0], 7f * dens, gpsFill)
         }
+        if (color == red) drawPin(c, ex, ey)
     }
 
     /** Time tag on a route choice ("14 min · Fastest"). */
@@ -885,9 +952,9 @@ class MapView(ctx: Context) : View(ctx) {
         val tw = tagPaint.measureText(t)
         val pad = 7f * dens
         val rect = RectF(x - tw / 2 - pad, y - tagPaint.textSize - pad, x + tw / 2 + pad, y + pad * 0.6f)
-        navFill.color = if (i == choiceSel) Color.parseColor("#1E4FA3") else Color.parseColor("#172238")
+        navFill.color = if (i == choiceSel) red else Color.parseColor("#555555")
         c.drawRoundRect(rect, 8f * dens, 8f * dens, navFill)
-        navPaint.color = Color.parseColor("#2D3B5A"); navPaint.strokeWidth = 1.5f
+        navPaint.color = Color.WHITE; navPaint.strokeWidth = 1.5f
         c.drawRoundRect(rect, 8f * dens, 8f * dens, navPaint)
         tagPaint.color = Color.WHITE
         c.drawText(t, x - tw / 2, y - pad * 0.4f, tagPaint)
@@ -972,7 +1039,7 @@ class MapView(ctx: Context) : View(ctx) {
         c.save()
         c.translate(m.x, m.y)
         c.rotate(m.angle)
-        paint.color = Color.argb(225, 235, 240, 255)
+        paint.color = Color.argb(225, 105, 105, 105)
         paint.strokeWidth = maxOf(2f, s * 0.14f)
         fillPaint.color = paint.color
         glyph.reset()
@@ -1007,7 +1074,7 @@ class MapView(ctx: Context) : View(ctx) {
         }
         // pillars
         paint.pathEffect = null
-        paint.color = Color.parseColor("#1B2238")
+        paint.color = Color.parseColor("#8C847B")
         paint.strokeWidth = maxOf(3f, (2.5 / rMpp).toFloat()).coerceAtMost(9f)
         for (p in list) {
             var acc = 0f
@@ -1028,7 +1095,7 @@ class MapView(ctx: Context) : View(ctx) {
             val l = list.filter { it.type == t }
             if (l.isEmpty()) continue
             val px = maxOf(3f, (widthM[t] / rMpp).toFloat())
-            drawLines(c, l, casing, px + 3f, null, w, h, cLat, cLon, kx, ky, deck)
+            drawLines(c, l, casings[t], px + 3f, null, w, h, cLat, cLon, kx, ky, deck)
             drawLines(c, l, roadFill[t], px, null, w, h, cLat, cLon, kx, ky, deck)
         }
     }
@@ -1078,10 +1145,10 @@ class MapView(ctx: Context) : View(ctx) {
         val sw = (0.18 / rMpp).toFloat().coerceIn(2.2f, 5f)
         paint.strokeWidth = sw
         paint.pathEffect = null
-        paint.color = Color.parseColor("#F2B632")
+        paint.color = Color.parseColor("#E0A800")
         c.drawPath(lanePathY, paint)
         paint.pathEffect = dash
-        paint.color = Color.parseColor("#C9D4F0")
+        paint.color = Color.parseColor("#9A9A9A")
         c.drawPath(lanePathW, paint)
         paint.pathEffect = null
         lanePathY.reset(); lanePathW.reset()
