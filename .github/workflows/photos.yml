@@ -1,0 +1,62 @@
+name: photos
+
+on:
+  push:
+    branches: [photos-build]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      rest: ${{ steps.p.outputs.rest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - run: python3 .github/guard/guard.py
+      - run: python3 tests/arizona_test.py
+      - id: p
+        run: |
+          n=$(python3 tools/make_photos.py --arizona-count)
+          echo "rest=[$(seq -s, 2 $n)]" >> "$GITHUB_OUTPUT"
+      - name: Make the release page (a pre-release, so the app stays "latest")
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view photos-arizona >/dev/null 2>&1 || gh release create photos-arizona \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Aerial photos, Arizona (2024 set)" \
+            --notes-file release-notes/photos-arizona.md
+
+  first:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - run: python3 tools/make_photos.py --arizona 1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l arizona-*.mbtiles
+          gh release upload photos-arizona arizona-*.mbtiles --clobber
+
+  rest:
+    needs: [plan, first]
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 3   # gentle on the government server
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.rest) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - run: python3 tools/make_photos.py --arizona ${{ matrix.part }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l arizona-*.mbtiles
+          gh release upload photos-arizona arizona-*.mbtiles --clobber
