@@ -72,4 +72,19 @@ tap("Open settings", 3); shot("11-settings")
 tap("Close settings", 3)
 tap("Search place or address", 3)
 sh("input text '1600%sPennsylvania%sAve%sNW,%sWashington,%sDC%s20500'"); time.sleep(8); shot("12-search-address")
+import struct
+path = sh(f"run-as {PKG} find . -name search.idx").strip().splitlines()[0]
+d = adb("exec-out", "run-as", PKG, "cat", path, out=True)
+i, lines = 0, []
+while i + 10 <= len(d):
+    kind, n = d[i], d[i + 9]
+    if kind == 3: lines.append(d[i + 10:i + 10 + n].decode(errors="ignore"))
+    i += 10 + n
+hits = [t for t in lines if "Pennsylvania Avenue Northwest" in t]
+print("addresses", len(lines), "on Penn NW", len(hits), "with 1600:", [t for t in hits if t.startswith("1600")])
+pick = next(t for t in hits if t.split(" ")[0].isdigit())
+num = pick.split(" ")[0]
+print("picked", pick)
+tap("Close search", 3); tap("Search place or address", 3)
+sh(f"input text '{num}%sPennsylvania%sAve%sNW,%sWashington,%sDC%s20004'"); time.sleep(8); shot("13-search-known")
 open("/tmp/out/crash.txt", "w").write(sh(f"logcat -d -b crash") or "no crashes\n")
