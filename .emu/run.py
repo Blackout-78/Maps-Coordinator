@@ -47,7 +47,11 @@ tap("Import file", 4)
 shot("02-picker")
 if not find("district-of-columbia", False):
     sh("input tap 70 180"); time.sleep(3); tap("Downloads", 3, tries=2)
-tap("district-of-columbia-latest.osm.pbf", 10)
+p = find("district-of-columbia-latest.osm.pbf")
+if p:
+    sh(f"input tap {p[0]} {p[1] - 220}"); time.sleep(12)
+if find("FILES IN DOWNLOADS"):
+    tap("List view", 3); tap("district-of-columbia-latest.osm.pbf", 12)
 for _ in range(90):
     if find("Open map"): break
     time.sleep(5)
