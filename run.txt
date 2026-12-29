@@ -1,0 +1,46 @@
+Performing Streamed Install
+Success
+
+shot 01-first-start
+
+shot 03-ready
+shot 04-map
+shot 04a-zoom-default
+shot 04b-zoom-places
+shot 04c-zoom-numbers
+shot 04d-tag-open
+shot 04e-grid-off
+shot 05-place-card
+shot 06-route
+shot 07-guide
+shot 08-drive
+shot 09-map-3d
+shot 09b-3d-close
+shot 10-menu
+shot 11-settings
+shot 12-search-address
+addresses 135841 on Penn NW 95 with 1600: []
+picked 633 Pennsylvania Avenue Northwest, Washington
+v0: ['Show 3D', '+', '◎', '−', 'Search place or address', 'Name, address, coordinates or MGRS grid', '633 Pennsylvania Ave NW, Washington, DC 20004', '633 Pennsylvania Avenue Northwest, Washington', 'Address · 1.4 km from map centre · 18S UJ 24718 06893', 'Close search']
+shot 13-search-0
+v1: ['Show 3D', '+', '◎', '−', 'Search place or address', 'Name, address, coordinates or MGRS grid', 'Pennsylvania Ave', '1500 Pennsylvania Avenue Northwest', 'Address · 0.2 km from map centre · 18S UJ 23583 07440', '1503 Pennsylvania Avenue Northwest', 'Address · 0.2 km from map centre · 18S UJ 23599 07543', '1501 Pennsylvania Avenue Northwest']
+shot 13-search-1
+shot 20-dark-map
+shot 21-dark-3d
+shot 22-dark-menu
+shot 23-dark-settings
+shot 24-dark-search
+shot 25-switched-to-light
+
+
+shot 30-photo
+shot 31-photo-close
+shot 32-photo-off
+shot 33-photo-drive
+shot 34-settings-photos
+shot 34b-photo-settings
+shot 35-picker
+shot 36-picked
+MISSING SELECT | on screen: ['Images', 'Audio', 'Videos', 'Documents', 'Recent files', 'Grid view', 'Show roots', 'Recent', 'Search', 'More options', 'west.mbtiles', '9:53\u202fPM, 2.50 MB, BIN file', 'Preview the file west.mbtiles', 'east.mbtiles', '9:53\u202fPM, 2.76 MB, BIN file', 'Preview the file east.mbtiles', 'district-of-columbia-latest.osm.pbf', '9:53\u202fPM, 21.16 MB, BIN file', 'Preview the file district-of-columbia-latest.osm.pbf', 'Cancel', '2 selected', 'Select', 'More options']
+shot 37-imported
+shot 38-two-files
