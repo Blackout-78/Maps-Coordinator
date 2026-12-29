@@ -46,9 +46,17 @@ object Search {
         return false
     }
 
-    /** Words must all be found in a line. Nearest to (cLat, cLon) first. */
+    /** Nearest first. A full address is tried in simpler forms until something matches. */
     fun run(ctx: Context, query: String, cLat: Double, cLon: Double, cancelled: () -> Boolean, max: Int = 25): List<Hit> {
-        val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        for (words in Query.tries(query)) {
+            val hits = scan(ctx, words, cLat, cLon, cancelled, max)
+            if (hits.isNotEmpty() || cancelled()) return hits
+        }
+        return emptyList()
+    }
+
+    /** Words must all be found in a line. Nearest to (cLat, cLon) first. */
+    private fun scan(ctx: Context, words: List<String>, cLat: Double, cLon: Double, cancelled: () -> Boolean, max: Int): List<Hit> {
         if (words.isEmpty()) return emptyList()
         val needles = words.map { it.toByteArray(Charsets.UTF_8) }
         val f = File(MapStore.dir(ctx), "search.idx")
