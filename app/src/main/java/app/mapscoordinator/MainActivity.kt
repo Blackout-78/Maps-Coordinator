@@ -588,7 +588,8 @@ class MainActivity : Activity(), LocationListener {
             setTextColor(TEXT)
             textSize = 16f
             setSingleLine(true)
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             background = GradientDrawable().apply { setColor(CARD); setStroke(dp(1), BORDER); cornerRadius = dp(12).toFloat() }
             setPadding(dp(14), dp(10), dp(14), dp(10))
             addTextChangedListener(object : android.text.TextWatcher {
