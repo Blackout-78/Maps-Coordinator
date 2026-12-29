@@ -34,14 +34,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           T=$ANDROID_HOME/cmdline-tools/latest/bin
-          IMG="system-images;android-30;default;x86_64"
+          IMG="system-images;android-34;default;x86_64"
           yes | $T/sdkmanager --install "$IMG" emulator platform-tools > /dev/null
           echo no | $T/avdmanager create avd -n t -k "$IMG" -d pixel_5
           $ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 > /tmp/emu.log 2>&1 &
           if ! timeout 420 $ANDROID_HOME/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; then
             tail -n 80 /tmp/emu.log | tee /tmp/out/emu.txt; exit 1
           fi
-          sleep 20
+          sleep 90
           curl -sfL --retry 6 --retry-delay 20 --retry-all-errors -o /tmp/district-of-columbia-latest.osm.pbf https://download.geofabrik.de/north-america/us/district-of-columbia-latest.osm.pbf
           PATH="$PATH:$ANDROID_HOME/platform-tools" python3 .emu/run.py 2>&1 | tee /tmp/out/run.txt
       - name: Save results

@@ -44,8 +44,6 @@ adb("emu", "geo", "fix", "-77.0365", "38.8977")
 sh(f"am start -n {PKG}/.MainActivity"); time.sleep(8)
 shot("01-first-start")
 F = "district-of-columbia-latest.osm.pbf"
-tap("Import file", 4)
-shot("02-picker")
 sh(f"am force-stop {PKG}")
 adb("push", "/tmp/" + F, "/data/local/tmp/" + F)
 sh(f"run-as {PKG} mkdir -p files")
