@@ -93,4 +93,13 @@ for n, q in enumerate([f"{num}%sPennsylvania%sAve%sNW,%sWashington,%sDC%s20004",
     sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(8)   # empties the search box
     tap("Search place or address", 3)
     sh(f"input text '{q}'"); time.sleep(20); screen(f"v{n}:"); shot(f"13-search-{n}")
+# dark mode: fresh start, then a live switch back to light
+sh("cmd uimode night yes"); sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(15); shot("20-dark-map")
+tap("Show 3D", 10, tries=2); shot("21-dark-3d")
+tap("≡", 3); shot("22-dark-menu")
+tap("Open settings", 3); shot("23-dark-settings")
+tap("Close settings", 3); tap("Search place or address", 3)
+sh("input text 'Pennsylvania%sAve'"); time.sleep(15); shot("24-dark-search")
+tap("Close search", 5)
+sh("cmd uimode night no"); time.sleep(12); shot("25-switched-to-light")
 open("/tmp/out/crash.txt", "w").write(sh(f"logcat -d -b crash") or "no crashes\n")

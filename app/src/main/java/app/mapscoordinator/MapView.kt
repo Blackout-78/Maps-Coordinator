@@ -45,7 +45,7 @@ class MapView(ctx: Context) : View(ctx) {
     private var tags: List<Tag> = emptyList()
     private val newTags = ArrayList<Tag>()   // render thread only
     private val glyph = Path()
-    private val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#111111"); typeface = Typeface.DEFAULT_BOLD }
+    private val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Pal.ink; typeface = Typeface.DEFAULT_BOLD }
     private val routePath = Path()
     init { Dem.use(ctx) }
     var showLanes = true
@@ -127,8 +127,8 @@ class MapView(ctx: Context) : View(ctx) {
     private fun postDirty() { removeCallbacks(dirtyRun); postDelayed(dirtyRun, 150) }
     private val exec = Executors.newSingleThreadExecutor()
 
-    private val bg = Color.parseColor("#EEEBE8")
-    private val red = Color.parseColor("#9E1B1B")
+    private val bg = Pal.of("#EEEBE8", "#0B0B0D")
+    private val red = Pal.of("#9E1B1B", "#D32F2F")
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -136,19 +136,19 @@ class MapView(ctx: Context) : View(ctx) {
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#444444")
+        color = Pal.of("#444444", "#B0B0B5")
         textSize = 15f * resources.displayMetrics.scaledDensity
         textAlign = Paint.Align.CENTER
     }
     private val path = Path()
 
     private val casings = intArrayOf(
-        Color.parseColor("#C24E6B"), Color.parseColor("#C8964F"), Color.parseColor("#AFB872"),
-        Color.parseColor("#BBBBBB"), Color.parseColor("#BBBBBB"), Color.parseColor("#BBBBBB")
+        Pal.of("#C24E6B", "#4A1F28"), Pal.of("#C8964F", "#46311C"), Pal.of("#AFB872", "#3D3A1E"),
+        Pal.of("#BBBBBB", "#26262A"), Pal.of("#BBBBBB", "#26262A"), Pal.of("#BBBBBB", "#26262A")
     )
     private val roadFill = intArrayOf(
-        Color.parseColor("#E892A2"), Color.parseColor("#FCD6A4"), Color.parseColor("#F7FABF"),
-        Color.WHITE, Color.WHITE, Color.WHITE
+        Pal.of("#E892A2", "#8A3A48"), Pal.of("#FCD6A4", "#7A5230"), Pal.of("#F7FABF", "#6B6430"),
+        Pal.of("#FFFFFF", "#47474D"), Pal.of("#FFFFFF", "#47474D"), Pal.of("#FFFFFF", "#47474D")
     )
     private val widthM = floatArrayOf(14f, 11f, 9f, 8f, 7f, 4f)
 
@@ -305,12 +305,12 @@ class MapView(ctx: Context) : View(ctx) {
     // ---- labels ----
     private val dens = resources.displayMetrics.scaledDensity
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#333333")
+        color = Pal.ink
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.LEFT
     }
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = Pal.of("#FFFFFF", "#0B0B0D")
         typeface = Typeface.DEFAULT_BOLD
         style = Paint.Style.STROKE
         strokeWidth = 4f
@@ -627,7 +627,7 @@ class MapView(ctx: Context) : View(ctx) {
             }
             contourLabels.clear()
             if (rMpp < 120 && Dem.hasAny(context) && (showTerrain || showContours)) drawTerrain(c, w, h, cLat, cLon, kx, ky)
-            drawLines(c, byType[MapStore.T_WATER], Color.parseColor("#AAD3DF"), maxOf(2f, (3f / rMpp).toFloat()), null, w, h, cLat, cLon, kx, ky)
+            drawLines(c, byType[MapStore.T_WATER], Pal.of("#AAD3DF", "#14303D"), maxOf(2f, (3f / rMpp).toFloat()), null, w, h, cLat, cLon, kx, ky)
             // detail layer: buildings, house numbers, businesses (only when zoomed in)
             val detail = ArrayList<MapStore.Poly>()
             if (rMpp < 5) {
@@ -640,8 +640,8 @@ class MapView(ctx: Context) : View(ctx) {
                 val blds = ArrayList<MapStore.Poly>()
                 for (p in detail) if (p.type == MapStore.T_BUILD && p.lat.size >= 3) blds.add(p)
                 // flat footprints in both views: no walls, no shadows
-                fillPaint.color = Color.parseColor("#D9D4CF")
-                paint.color = Color.parseColor("#B1AAA3")
+                fillPaint.color = Pal.of("#D9D4CF", "#1D1D21")
+                paint.color = Pal.of("#B1AAA3", "#34343A")
                 paint.strokeWidth = 1.5f
                 var nb = 0
                 path.reset()
@@ -662,11 +662,11 @@ class MapView(ctx: Context) : View(ctx) {
                 path.reset()
             }
             val trailDash = DashPathEffect(floatArrayOf(14f, 10f), 0f)
-            drawLines(c, byType[MapStore.T_TRAIL], Color.parseColor("#B88A5A"), 3f, trailDash, w, h, cLat, cLon, kx, ky)
+            drawLines(c, byType[MapStore.T_TRAIL], Pal.of("#B88A5A", "#6B5238"), 3f, trailDash, w, h, cLat, cLon, kx, ky)
             // dirt roads: two-track look
             val dirtPx = maxOf(5f, (4f / rMpp).toFloat())
-            drawLines(c, byType[MapStore.T_DIRT], Color.parseColor("#C8A96E"), dirtPx + 2f, null, w, h, cLat, cLon, kx, ky)
-            drawLines(c, byType[MapStore.T_DIRT], Color.parseColor("#F2EFE9"), dirtPx - 2f, null, w, h, cLat, cLon, kx, ky)
+            drawLines(c, byType[MapStore.T_DIRT], Pal.of("#C8A96E", "#6B5A3A"), dirtPx + 2f, null, w, h, cLat, cLon, kx, ky)
+            drawLines(c, byType[MapStore.T_DIRT], bg, dirtPx - 2f, null, w, h, cLat, cLon, kx, ky)
             // paved roads, small to big
             for (t in intArrayOf(5, 4, 3, 2, 1, 0)) {
                 val px = maxOf(3f, (widthM[t] / rMpp).toFloat())

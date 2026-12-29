@@ -37,12 +37,12 @@ class MainActivity : Activity(), LocationListener {
         const val REQ_DEM = 3
         const val M2FT = 3.28084
         const val RELEASES_URL = "https://github.com/Blackout-78/Maps-Coordinator/releases"
-        val BG = Color.parseColor("#F2EFE9")
-        val CARD = Color.WHITE
-        val BORDER = Color.parseColor("#CCCCCC")
-        val TEXT = Color.parseColor("#111111")
-        val SUB = Color.parseColor("#444444")
-        val DIM = Color.parseColor("#666666")
+        val BG get() = Pal.of("#F2EFE9", "#0B0B0D")
+        val CARD get() = Pal.card
+        val BORDER get() = Pal.of("#CCCCCC", "#34343A")
+        val TEXT get() = Pal.ink
+        val SUB get() = Pal.of("#444444", "#C4C4C9")
+        val DIM get() = Pal.of("#666666", "#9A9AA0")
         val ACCENT = Color.parseColor("#9E1B1B")
         val DOWNLOAD_URL = "https://download.geofabrik.de/north-america/us.html"
         /** Launch symbols and their plain words, shown in the button guide. */
@@ -109,12 +109,12 @@ class MainActivity : Activity(), LocationListener {
     private fun button(label: String, primary: Boolean, onClick: () -> Unit): Button = Button(this).apply {
         text = label
         isAllCaps = false
-        setTextColor(if (primary) Color.WHITE else ACCENT)
+        setTextColor(if (primary) Color.WHITE else Pal.redText)
         textSize = 15f
         typeface = Typeface.DEFAULT_BOLD
         background = GradientDrawable().apply {
-            setColor(if (primary) ACCENT else Color.WHITE)
-            if (!primary) setStroke(dp(1), ACCENT)
+            setColor(if (primary) ACCENT else CARD)
+            if (!primary) setStroke(dp(1), Pal.redText)
             cornerRadius = dp(8).toFloat()
         }
         stateListAnimator = null
@@ -153,7 +153,7 @@ class MainActivity : Activity(), LocationListener {
         val redTop = nav != null || listOf(settingsView, searchView, wpView, menuView, mapsView).any { it.visibility == View.VISIBLE }
         window.statusBarColor = if (redTop) ACCENT else BG
         val v = window.decorView
-        v.systemUiVisibility = if (redTop) v.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+        v.systemUiVisibility = if (redTop || Pal.night) v.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
             else v.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
     }
 
@@ -184,6 +184,7 @@ class MainActivity : Activity(), LocationListener {
         installCrashLog()
         super.onCreate(savedInstanceState)
         window.navigationBarColor = Color.BLACK
+        Pal.night = Pal.isNight(resources.configuration)   // before any view is built
 
         root = FrameLayout(this)
         root.setBackgroundColor(BG)
@@ -227,7 +228,7 @@ class MainActivity : Activity(), LocationListener {
         // import progress overlay
         progressView = label("", 16f, TEXT, true).apply {
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#F2F2EFE9"))
+            setBackgroundColor(Pal.of("#F2F2EFE9", "#F20B0B0D"))
             visibility = View.GONE
             setOnClickListener { }
         }
@@ -247,14 +248,14 @@ class MainActivity : Activity(), LocationListener {
         textSize = 22f
         isAllCaps = false
         stateListAnimator = null
-        background = GradientDrawable().apply { setColor(fill); setStroke(dp(1), Color.parseColor("#AAAAAA")); cornerRadius = dp(26).toFloat() }
+        background = GradientDrawable().apply { setColor(fill); setStroke(dp(1), Pal.ring); cornerRadius = dp(26).toFloat() }
         minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
         setPadding(0, 0, 0, 0)
         setOnClickListener { onClick() }
     }
 
-    private fun squareButton(t: String, onClick: () -> Unit): Button = roundButton(t, Color.WHITE, ACCENT, onClick).apply {
-        background = GradientDrawable().apply { setColor(Color.WHITE); setStroke(dp(1), Color.parseColor("#AAAAAA")); cornerRadius = dp(8).toFloat() }
+    private fun squareButton(t: String, onClick: () -> Unit): Button = roundButton(t, CARD, Pal.redText, onClick).apply {
+        background = GradientDrawable().apply { setColor(CARD); setStroke(dp(1), Pal.ring); cornerRadius = dp(8).toFloat() }
     }
 
     /** Compass, menu, directions, scale bar, view, zoom and center: the same place on every map screen. */
@@ -262,7 +263,7 @@ class MainActivity : Activity(), LocationListener {
         val box = FrameLayout(this)
         val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         left.addView(label(stamp(), 11f, SUB).apply {
-            background = rounded(Color.WHITE, 4); setPadding(dp(8), dp(2), dp(8), dp(2))
+            background = rounded(CARD, 4); setPadding(dp(8), dp(2), dp(8), dp(2))
         }, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(8) })
         val row = LinearLayout(this)
         row.addView(squareButton("≡") { showMenu(true) }, LinearLayout.LayoutParams(dp(52), dp(52)))
@@ -274,16 +275,16 @@ class MainActivity : Activity(), LocationListener {
         box.addView(scaleBar, FrameLayout.LayoutParams(dp(92), dp(34), Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(130) })
 
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-        viewButton = roundButton("Show 3D", Color.WHITE, ACCENT) {
+        viewButton = roundButton("Show 3D", CARD, Pal.redText) {
             if (!map.tilt && map.mpp < 0.4) map.mpp = 0.4   // closer than this the 3D view is mostly empty ground
             map.tilt = !map.tilt
         }.apply { textSize = 13f; typeface = Typeface.DEFAULT_BOLD }
         val r1 = LinearLayout(this)
         r1.addView(viewButton, LinearLayout.LayoutParams(dp(86), dp(48)))
-        r1.addView(roundButton("+", Color.WHITE, ACCENT) { map.zoomBy(1.6) }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { leftMargin = dp(8) })
+        r1.addView(roundButton("+", CARD, Pal.redText) { map.zoomBy(1.6) }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { leftMargin = dp(8) })
         val r2 = LinearLayout(this)
         r2.addView(roundButton("◎", ACCENT, Color.WHITE) { recenter() }, LinearLayout.LayoutParams(dp(52), dp(52)))
-        r2.addView(roundButton("−", Color.WHITE, ACCENT) { map.zoomBy(1 / 1.6) }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { leftMargin = dp(12) })
+        r2.addView(roundButton("−", CARD, Pal.redText) { map.zoomBy(1 / 1.6) }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { leftMargin = dp(12) })
         right.addView(r1, LinearLayout.LayoutParams(-2, -2))
         right.addView(r2, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
         box.addView(right, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(12) })
@@ -588,7 +589,7 @@ class MainActivity : Activity(), LocationListener {
             isClickable = true
             setPadding(dp(16), dp(20), dp(16), dp(16))
         }
-        col.addView(label("Search place or address", 22f, ACCENT, true))
+        col.addView(label("Search place or address", 22f, Pal.redText, true))
         col.addView(label("Name, address, coordinates or MGRS grid", 12f, DIM),
             LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         searchBox = android.widget.EditText(this).apply {
@@ -810,6 +811,32 @@ class MainActivity : Activity(), LocationListener {
     @Deprecated("Deprecated in Java")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
 
+    /** Keeps the spot on the map when the screen is rebuilt for light/dark. */
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putDoubleArray("view", doubleArrayOf(map.centerLat, map.centerLon, map.mpp))
+        out.putBoolean("tilt", map.tilt)
+        out.putBoolean("follow", map.follow)
+    }
+
+    override fun onRestoreInstanceState(saved: Bundle) {
+        super.onRestoreInstanceState(saved)
+        val v = saved.getDoubleArray("view") ?: return
+        map.centerLat = v[0]; map.centerLon = v[1]; map.mpp = v[2]
+        map.follow = saved.getBoolean("follow")
+        map.tilt = saved.getBoolean("tilt")
+    }
+
+    override fun onConfigurationChanged(c: android.content.res.Configuration) {
+        super.onConfigurationChanged(c)
+        restyleIfDue()
+    }
+
+    /** Rebuild in the new colors after the phone switches light/dark. Waits while that would lose a route or an import. */
+    private fun restyleIfDue() {
+        if (Pal.isNight(resources.configuration) != Pal.night && !importing && nav == null && choices.isEmpty()) recreate()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         try {
@@ -897,7 +924,7 @@ class MainActivity : Activity(), LocationListener {
             isClickable = true
             setPadding(dp(16), dp(20), dp(16), dp(16))
         }
-        col.addView(label("Saved points", 22f, ACCENT, true))
+        col.addView(label("Saved points", 22f, Pal.redText, true))
         wpSummary = label("", 13f, SUB)
         col.addView(wpSummary, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         wpProfile = ProfileView(this)
@@ -1080,7 +1107,7 @@ class MainActivity : Activity(), LocationListener {
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply { setColor(Color.WHITE); setStroke(dp(1), Color.parseColor("#AAAAAA")); cornerRadius = dp(26).toFloat() }
+            background = GradientDrawable().apply { setColor(CARD); setStroke(dp(1), Pal.ring); cornerRadius = dp(26).toFloat() }
             setPadding(dp(12), dp(10), dp(12), dp(10))
             elevation = dp(3).toFloat()
             setOnClickListener { showSearch(true) }
@@ -1106,7 +1133,7 @@ class MainActivity : Activity(), LocationListener {
         speedSign = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END; visibility = View.GONE }
         speedLimit = label("", 22f, TEXT, true).apply {
             gravity = Gravity.CENTER
-            background = GradientDrawable().apply { setColor(Color.WHITE); setStroke(dp(5), ACCENT); cornerRadius = dp(30).toFloat() }
+            background = GradientDrawable().apply { setColor(CARD); setStroke(dp(5), ACCENT); cornerRadius = dp(30).toFloat() }
         }
         speedSign.addView(speedLimit, LinearLayout.LayoutParams(dp(60), dp(60)))
         speedNow = label("", 13f, TEXT, true).apply { background = card(); setPadding(dp(10), dp(4), dp(10), dp(4)) }
@@ -1138,7 +1165,7 @@ class MainActivity : Activity(), LocationListener {
 
         // route card
         choicesView = sheet()
-        choicesTitle = label("", 22f, ACCENT, true)
+        choicesTitle = label("", 22f, Pal.redText, true)
         choicesView.addView(choicesTitle)
         choicesNote = label("", 13f, SUB)
         choicesView.addView(choicesNote)
@@ -1154,15 +1181,15 @@ class MainActivity : Activity(), LocationListener {
 
         // button guide, shown before driving starts
         guideView = sheet()
-        guideView.addView(label("Button guide", 19f, ACCENT, true))
+        guideView.addView(label("Button guide", 19f, Pal.redText, true))
         val cols = LinearLayout(this)
         for (part in GUIDE.chunked(4)) {
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             for ((sym, word) in part) {
                 val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-                row.addView(label(sym, 14f, ACCENT, true).apply {
+                row.addView(label(sym, 14f, Pal.redText, true).apply {
                     gravity = Gravity.CENTER
-                    background = GradientDrawable().apply { setColor(Color.WHITE); setStroke(dp(1), Color.parseColor("#AAAAAA")); cornerRadius = dp(16).toFloat() }
+                    background = GradientDrawable().apply { setColor(CARD); setStroke(dp(1), Pal.ring); cornerRadius = dp(16).toFloat() }
                 }, LinearLayout.LayoutParams(dp(32), dp(32)))
                 row.addView(label(word, 15f, TEXT, true).apply { setPadding(dp(10), 0, 0, 0) })
                 col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
@@ -1183,13 +1210,13 @@ class MainActivity : Activity(), LocationListener {
         navBottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(CARD)
             setPadding(dp(22), dp(14), dp(18), dp(14))
             visibility = View.GONE
             isClickable = true
         }
         val bc = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        navMin = label("", 26f, ACCENT, true)
+        navMin = label("", 26f, Pal.redText, true)
         navSub = label("", 13f, SUB)
         bc.addView(navMin)
         bc.addView(navSub)
@@ -1382,6 +1409,7 @@ class MainActivity : Activity(), LocationListener {
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         lastLocation?.let { map.centerLat = it.latitude; map.centerLon = it.longitude }
         map.redraw()
+        restyleIfDue()
     }
 
     private fun turnTo(cur: Float, want: Float, f: Float): Float {
