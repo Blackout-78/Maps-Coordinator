@@ -85,12 +85,9 @@ print("addresses", len(lines), "on Penn NW", len(hits), "with 1600:", [t for t i
 pick = next(t for t in hits if t.split(" ")[0].isdigit())
 num = pick.split(" ")[0]
 print("picked", pick)
-tap("Close search", 3); tap("Search place or address", 3)
-sh(f"input text '{num}%sPennsylvania%sAve%sNW,%sWashington,%sDC%s20004'"); time.sleep(8); shot("13-search-known")
-open("/tmp/out/search.idx", "wb").write(d)
-def screen(tag): print(tag, [t for t, _, _ in nodes() if t][:14])
-screen("13 screen:")
-for n, q in enumerate(["633%sPennsylvania", "Pennsylvania%sAvenue%sNorthwest", f"{num}%sPennsylvania%sAvenue%sNorthwest"]):
-    tap("Close search", 3); tap("Search place or address", 3)
-    sh(f"input text '{q}'"); time.sleep(20); screen(f"v{n} {q}:"); shot(f"14-v{n}")
+def screen(tag): print(tag, [t for t, _, _ in nodes() if t][8:20])
+for n, q in enumerate([f"{num}%sPennsylvania%sAve%sNW,%sWashington,%sDC%s20004", "Pennsylvania%sAve"]):
+    sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(8)   # empties the search box
+    tap("Search place or address", 3)
+    sh(f"input text '{q}'"); time.sleep(20); screen(f"v{n}:"); shot(f"13-search-{n}")
 open("/tmp/out/crash.txt", "w").write(sh(f"logcat -d -b crash") or "no crashes\n")
