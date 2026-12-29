@@ -8,9 +8,12 @@ import android.graphics.Path
 import android.graphics.Typeface
 import android.view.View
 
-/** A real compass: the red needle always points north, however the map is turned. */
+/** A real compass: the red needle is true north (map north), the thin grey one is where a magnetic compass points. */
 class CompassView(ctx: Context) : View(ctx) {
     var bearingUp = 0f
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** Degrees magnetic north is east of true north; null until there is a GPS fix. */
+    var declination: Float? = null
         set(v) { if (field != v) { field = v; invalidate() } }
     private val d = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -30,8 +33,15 @@ class CompassView(ctx: Context) : View(ctx) {
         p.color = Color.parseColor("#9E1B1B"); c.drawPath(needle, p)
         needle.reset(); needle.moveTo(x, y + r * 0.72f); needle.lineTo(x - r * 0.24f, y); needle.lineTo(x + r * 0.24f, y); needle.close()
         p.color = Color.parseColor("#999999"); c.drawPath(needle, p)
-        p.color = Pal.redText; p.textSize = 11 * d; p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
-        c.drawText("N", x, y - r * 0.56f, p)
+        declination?.let {
+            c.save(); c.rotate(it, x, y)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; p.color = Color.parseColor("#777777")
+            c.drawLine(x, y, x, y - r * 0.52f, p)   // stops short of the TN letters
+            c.restore()
+        }
+        p.style = Paint.Style.FILL
+        p.color = Pal.redText; p.textSize = 10 * d; p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
+        c.drawText("TN", x, y - r * 0.56f, p)
         c.restore()
     }
 }

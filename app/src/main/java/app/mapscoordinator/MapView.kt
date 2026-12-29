@@ -24,15 +24,24 @@ import kotlin.math.max
 /** Night-style map. North is up, except while driving (heading up). Pan with one finger, zoom with two. */
 class MapView(ctx: Context) : View(ctx) {
 
+    companion object {
+        /** Metres per pixel. The default shows a 0.25 mi scale bar; buildings and place names start at about 500 ft, numbers at 200 ft. */
+        const val DEFAULT_MPP = 1.9
+        const val PLACES_MPP = 1.2
+        const val NUMBERS_MPP = 0.5
+    }
+
     var centerLat = 33.4484
     var centerLon = -112.0740
-    var mpp = 4.0 // metres per pixel
+    var mpp = DEFAULT_MPP // metres per pixel
     var follow = true
     var showStops = false
     var showTerrain = true
     var showContours = true
     var tilt = false
         set(t) { field = t; bmp = null; fbmp = null; mapDirty = true; invalidate() }
+    var showGrid = true
+        set(v) { field = v; invalidate() }
     var route: List<Route.Wp> = emptyList()
         set(r) { field = r; invalidate() }
     private val tiltPitch = 40f   // gentle enough that the ground reaches the top of the screen
@@ -143,11 +152,11 @@ class MapView(ctx: Context) : View(ctx) {
     private val path = Path()
 
     private val casings = intArrayOf(
-        Pal.of("#C24E6B", "#4A1F28"), Pal.of("#C8964F", "#46311C"), Pal.of("#AFB872", "#3D3A1E"),
+        Pal.of("#C24E6B", "#4A1F28"), Pal.of("#C97F2E", "#46311C"), Pal.of("#C2B544", "#3D3A1E"),
         Pal.of("#BBBBBB", "#26262A"), Pal.of("#BBBBBB", "#26262A"), Pal.of("#BBBBBB", "#26262A")
     )
     private val roadFill = intArrayOf(
-        Pal.of("#E892A2", "#8A3A48"), Pal.of("#FCD6A4", "#7A5230"), Pal.of("#F7FABF", "#6B6430"),
+        Pal.of("#E892A2", "#8A3A48"), Pal.of("#FFA648", "#7A5230"), Pal.of("#F6E85E", "#6B6430"),
         Pal.of("#FFFFFF", "#47474D"), Pal.of("#FFFFFF", "#47474D"), Pal.of("#FFFFFF", "#47474D")
     )
     private val widthM = floatArrayOf(14f, 11f, 9f, 8f, 7f, 4f)
@@ -317,18 +326,8 @@ class MapView(ctx: Context) : View(ctx) {
         strokeJoin = Paint.Join.ROUND
         textAlign = Paint.Align.LEFT
     }
-    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
-        textSize = 17f * dens
-    }
-    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
-        textSize = 7f * dens
-    }
-    private val box = Paint(Paint.ANTI_ALIAS_FLAG)
     private val placed = ArrayList<RectF>()
     private val usedNames = ArrayList<Triple<String, Float, Float>>()
-    private val signPos = ArrayList<Triple<Int, Float, Float>>()
     private var fw = 0f
     private var fh = 0f
     private var fcLat = 0.0
@@ -403,7 +402,7 @@ class MapView(ctx: Context) : View(ctx) {
                 newTags.add(Tag(name, false, p.lat[i - 1].toDouble(), p.lon[i - 1].toDouble(), p.lat[i].toDouble(), p.lon[i].toDouble()))
             }
         }
-        if (rMpp >= 1.2) return
+        if (rMpp > NUMBERS_MPP) return
         for (p in detail) {
             if (newTags.size >= 2500) return
             val name = p.name ?: continue
@@ -478,31 +477,6 @@ class MapView(ctx: Context) : View(ctx) {
         haloPaint.textAlign = Paint.Align.LEFT
     }
 
-    private fun drawSpeedSigns(c: Canvas, polys: List<MapStore.Poly>) {
-        val sw = 22f * dens
-        val shh = 29f * dens
-        for (p in polys) {
-            if (p.speed <= 0 || p.type > MapStore.T_LOCAL || p.lat.size < 2) continue
-            val i = p.lat.size / 2
-            val x = sx(p.lon[i]) + 14f * dens
-            val y = sy(p.lat[i]) - 14f * dens
-            if (x < 0 || x > fw || y < 0 || y > fh) continue
-            var near = false
-            for (q in signPos) if (q.first == p.speed && hypot(q.second - x, q.third - y) < 280f) { near = true; break }
-            if (near) continue
-            val r = RectF(x - sw / 2, y - shh / 2, x + sw / 2, y + shh / 2)
-            if (!free(r)) continue
-            signPos.add(Triple(p.speed, x, y))
-            box.style = Paint.Style.FILL; box.color = Color.WHITE
-            c.drawRoundRect(r, 4f, 4f, box)
-            box.style = Paint.Style.STROKE; box.color = Color.BLACK; box.strokeWidth = 2f
-            c.drawRoundRect(r, 4f, 4f, box)
-            c.drawText("SPEED", x, r.top + 9f * dens, small)
-            c.drawText("LIMIT", x, r.top + 15f * dens, small)
-            c.drawText(p.speed.toString(), x, r.bottom - 4f * dens, num)
-        }
-    }
-
     private fun poiColor(cat: Int): Int = when (cat) {
         1 -> Color.parseColor("#E8884A")
         2 -> Color.parseColor("#5AB0E8")
@@ -519,12 +493,12 @@ class MapView(ctx: Context) : View(ctx) {
             if (p.type != MapStore.T_POI) continue
             val x = sx(p.lon[0]); val y = sy(p.lat[0])
             if (x < -20 || x > fw + 20 || y < -20 || y > fh + 20) continue
-            fillPaint.color = poiColor(p.lanes)
-            c.drawCircle(x, y, 5f * dens, fillPaint)
             val name = p.name ?: continue
             val tw = labelPaint.measureText(name)
             val r = RectF(x - 6f * dens, y - ts, x + 10f * dens + tw, y + ts / 2)
             if (!free(r)) continue
+            fillPaint.color = poiColor(p.lanes)
+            c.drawCircle(x, y, 5f * dens, fillPaint)
             c.drawText(name, x + 8f * dens, y + ts * 0.35f, haloPaint)
             c.drawText(name, x + 8f * dens, y + ts * 0.35f, labelPaint)
         }
@@ -600,7 +574,7 @@ class MapView(ctx: Context) : View(ctx) {
         val kx = 1e-7 * 111320.0 * cosLat / rMpp
         val ky = 1e-7 * 110574.0 / rMpp
         fw = w; fh = h; fcLat = cLat; fcLon = cLon; fkx = kx; fky = ky
-        placed.clear(); usedNames.clear(); signPos.clear()
+        placed.clear(); usedNames.clear();
 
         val halfLon = (w / 2 * rMpp) / (111320.0 * cosLat) * 1e7
         val halfLat = (h / 2 * rMpp) / 110574.0 * 1e7
@@ -619,7 +593,7 @@ class MapView(ctx: Context) : View(ctx) {
                 val polys = getCell(cx, cy) ?: continue
                 for (p in polys) {
                     if (!visible(p)) continue
-                    if (p.type == MapStore.T_TRAIL && rMpp > 10) continue
+                    if (p.type == MapStore.T_TRAIL && rMpp > PLACES_MPP) continue
                     if (p.type == MapStore.T_SERVICE && rMpp > 12) continue
                     if (p.type == MapStore.T_LOCAL && rMpp > 25) continue
                     if (tilt && p.bridge && p.type <= MapStore.T_SERVICE) bridges.add(p) else byType[p.type].add(p)
@@ -630,13 +604,13 @@ class MapView(ctx: Context) : View(ctx) {
             drawLines(c, byType[MapStore.T_WATER], Pal.of("#AAD3DF", "#14303D"), maxOf(2f, (3f / rMpp).toFloat()), null, w, h, cLat, cLon, kx, ky)
             // detail layer: buildings, house numbers, businesses (only when zoomed in)
             val detail = ArrayList<MapStore.Poly>()
-            if (rMpp < 5) {
+            if (rMpp <= PLACES_MPP) {
                 for (cy in cy0..cy1) for (cx in cx0..cx1) {
                     val d = getDetail(cx, cy) ?: continue
                     for (q in d) if (visible(q)) detail.add(q)
                 }
             }
-            if (rMpp < 3) {
+            if (rMpp <= PLACES_MPP) {
                 val blds = ArrayList<MapStore.Poly>()
                 for (p in detail) if (p.type == MapStore.T_BUILD && p.lat.size >= 3) blds.add(p)
                 // flat footprints in both views: no walls, no shadows
@@ -700,10 +674,10 @@ class MapView(ctx: Context) : View(ctx) {
             roads.sortBy { it.type }
             if (tilt) collectTags(roads, detail, cLat, cLon, kx, ky, w, h)
             else {
+                // zoomed out: names only. Closer: buildings and place names. Closest: building numbers.
                 drawStreetNames(c, roads)
-                if (rMpp < 3) drawSpeedSigns(c, roads)
-                if (rMpp < 2.5) drawHouseNumbers(c, detail)
-                if (rMpp < 5) drawBusinesses(c, detail)
+                if (rMpp <= PLACES_MPP) drawBusinesses(c, detail)
+                if (rMpp <= NUMBERS_MPP) drawHouseNumbers(c, detail)
             }
             drawPlaces(c, byType[MapStore.T_PLACE])
             drawContourLabels(c)
@@ -839,6 +813,8 @@ class MapView(ctx: Context) : View(ctx) {
             if (needs) requestRender()
         }
 
+        if (showGrid && hasMaps) drawGrid(c, w, h, cLat, cLon, kx, ky)
+
         if (choices.isNotEmpty() && nav == null) {
             val grey = Color.parseColor("#8A8A8A")
             for (i in choices.indices) if (i != choiceSel) drawNavLine(c, choices[i], 0.0, grey, w, h, cLat, cLon, kx, ky, false)
@@ -916,6 +892,65 @@ class MapView(ctx: Context) : View(ctx) {
         }
         onView?.invoke()
     }
+
+    /** Red military (MGRS) grid lines: 1 km squares, 100 m zoomed in, 10 and 100 km zoomed out. */
+    private fun drawGrid(c: Canvas, w: Float, h: Float, cLat: Double, cLon: Double, kx: Double, ky: Double) {
+        val step = Mgrs.gridStep(mpp)
+        val zone = Mgrs.zoneOf(centerLat, centerLon)
+        val north = centerLat >= 0
+        val (ce, cn) = Mgrs.toUtm(centerLat, centerLon, zone)
+        // far enough past the corners for a turned or tilted map
+        val reach = hypot(w, h) * mpp * (if (tilt) 2.0 else 0.6)
+        gridPaint.color = Color.argb(170, 158, 27, 27)
+        if (Pal.night) gridPaint.color = Color.argb(170, 230, 80, 80)
+        gridPaint.strokeWidth = 1.2f * dens
+        gridText.textSize = 12f * dens
+        gridText.color = if (Pal.night) Color.rgb(255, 120, 120) else Color.rgb(158, 27, 27)
+        val labels = !tilt && hd() == 0f
+        for (vertical in booleanArrayOf(true, false)) {
+            val mid = if (vertical) ce else cn
+            val other = if (vertical) cn else ce
+            var v = Math.floor((mid - reach) / step).toLong() * step
+            while (v <= mid + reach) {
+                gridPath.reset()
+                var px = 0f; var py = 0f; var has = false; var labelled = false
+                for (i in 0..8) {
+                    val o = other - reach + reach * i / 4
+                    val ll = Mgrs.fromUtm(zone, north, if (vertical) v.toDouble() else o, if (vertical) o else v.toDouble()) ?: continue
+                    val x = (w / 2 + (ll.second * 1e7 - cLon) * kx).toFloat()
+                    val y = (h / 2 - (ll.first * 1e7 - cLat) * ky).toFloat()
+                    if (has) gridPath.lineTo(x, y) else gridPath.moveTo(x, y)
+                    if (labels && has && !labelled) {
+                        // number each line once: vertical lines under the search bar, flat lines at the right edge
+                        val at = if (vertical) 175f * dens else w - 4f * dens
+                        val a = if (vertical) py else px
+                        val b = if (vertical) y else x
+                        if ((at - a) * (at - b) <= 0 && a != b) {
+                            val f = (at - a) / (b - a)
+                            val text = Mgrs.gridLabel(v, step)
+                            val tx = if (vertical) px + (x - px) * f + 3f * dens else at - gridText.measureText(text)
+                            val ty = if (vertical) at else py + (y - py) * f - 3f * dens
+                            gridHalo.textSize = gridText.textSize
+                            c.drawText(text, tx, ty, gridHalo)
+                            c.drawText(text, tx, ty, gridText)
+                            labelled = true
+                        }
+                    }
+                    px = x; py = y; has = true
+                }
+                c.drawPath(gridPath, gridPaint)
+                v += step
+            }
+        }
+    }
+
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val gridPath = Path()
+    private val gridText = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
+    private val gridHalo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.DEFAULT_BOLD; style = Paint.Style.STROKE; strokeWidth = 6f
+    }
+        get() { field.color = Pal.of("#FFFFFF", "#0B0B0D"); return field }
 
     /** Red pin with its tip on the spot. It stays upright when the map is turned. */
     private fun drawPin(c: Canvas, x: Float, y: Float) {
