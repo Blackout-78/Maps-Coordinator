@@ -568,12 +568,13 @@ class MainActivity : Activity(), LocationListener {
             isClickable = true
             addView(page, ViewGroup.LayoutParams(-1, -2))
         }
-        // version tag stays in the bottom-left corner while the page scrolls
-        settingsView = FrameLayout(this).apply {
-            addView(sv, FrameLayout.LayoutParams(-1, -1))
-            addView(label(stamp(), 11f, SUB).apply {
-                background = rounded(Color.WHITE, 4); setPadding(dp(8), dp(2), dp(8), dp(2))
-            }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(12); bottomMargin = dp(8) })
+        // version tag sits in its own strip bottom-left, so scrolling text never runs under it
+        settingsView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+            isClickable = true
+            addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(label(stamp(), 11f, SUB).apply { setPadding(dp(16), dp(6), dp(16), dp(8)) })
         }
     }
 
