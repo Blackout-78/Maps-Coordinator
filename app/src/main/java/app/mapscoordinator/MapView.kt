@@ -397,7 +397,7 @@ class MapView(ctx: Context) : View(ctx) {
             if (p.type > MapStore.T_TRAIL || rMpp > maxMppForName(p.type)) continue
             for (i in 1 until p.lat.size) {
                 if (newTags.size >= 800) return
-                val x = sx((p.lon[i - 1] + p.lon[i]) / 2); val y = sy((p.lat[i - 1] + p.lat[i]) / 2)
+                val x = sx(p.lon[i - 1] / 2 + p.lon[i] / 2); val y = sy(p.lat[i - 1] / 2 + p.lat[i] / 2)   // halves: two Arizona longitudes overflow an Int
                 if (x < 0 || x > w || y < 0 || y > h) continue
                 if (hypot((p.lon[i] - p.lon[i - 1]) * kx, (p.lat[i] - p.lat[i - 1]) * ky) < 60.0) continue
                 newTags.add(Tag(name, false, p.lat[i - 1].toDouble(), p.lon[i - 1].toDouble(), p.lat[i].toDouble(), p.lon[i].toDouble()))
