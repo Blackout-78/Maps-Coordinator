@@ -491,12 +491,12 @@ class MapView(ctx: Context) : View(ctx) {
             if (p.type != MapStore.T_POI) continue
             val x = sx(p.lon[0]); val y = sy(p.lat[0])
             if (x < -20 || x > fw + 20 || y < -20 || y > fh + 20) continue
-            fillPaint.color = poiColor(p.lanes)
-            c.drawCircle(x, y, 5f * dens, fillPaint)
             val name = p.name ?: continue
             val tw = labelPaint.measureText(name)
             val r = RectF(x - 6f * dens, y - ts, x + 10f * dens + tw, y + ts / 2)
             if (!free(r)) continue
+            fillPaint.color = poiColor(p.lanes)
+            c.drawCircle(x, y, 5f * dens, fillPaint)
             c.drawText(name, x + 8f * dens, y + ts * 0.35f, haloPaint)
             c.drawText(name, x + 8f * dens, y + ts * 0.35f, labelPaint)
         }
@@ -591,7 +591,7 @@ class MapView(ctx: Context) : View(ctx) {
                 val polys = getCell(cx, cy) ?: continue
                 for (p in polys) {
                     if (!visible(p)) continue
-                    if (p.type == MapStore.T_TRAIL && rMpp > 10) continue
+                    if (p.type == MapStore.T_TRAIL && rMpp > PLACES_MPP) continue
                     if (p.type == MapStore.T_SERVICE && rMpp > 12) continue
                     if (p.type == MapStore.T_LOCAL && rMpp > 25) continue
                     if (tilt && p.bridge && p.type <= MapStore.T_SERVICE) bridges.add(p) else byType[p.type].add(p)
