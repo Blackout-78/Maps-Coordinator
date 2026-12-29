@@ -87,4 +87,10 @@ num = pick.split(" ")[0]
 print("picked", pick)
 tap("Close search", 3); tap("Search place or address", 3)
 sh(f"input text '{num}%sPennsylvania%sAve%sNW,%sWashington,%sDC%s20004'"); time.sleep(8); shot("13-search-known")
+open("/tmp/out/search.idx", "wb").write(d)
+def screen(tag): print(tag, [t for t, _, _ in nodes() if t][:14])
+screen("13 screen:")
+for n, q in enumerate(["633%sPennsylvania", "Pennsylvania%sAvenue%sNorthwest", f"{num}%sPennsylvania%sAvenue%sNorthwest"]):
+    tap("Close search", 3); tap("Search place or address", 3)
+    sh(f"input text '{q}'"); time.sleep(20); screen(f"v{n} {q}:"); shot(f"14-v{n}")
 open("/tmp/out/crash.txt", "w").write(sh(f"logcat -d -b crash") or "no crashes\n")
