@@ -47,11 +47,14 @@ tap("Import file", 4)
 shot("02-picker")
 if not find("district-of-columbia", False):
     sh("input tap 70 180"); time.sleep(3); tap("Downloads", 3, tries=2)
-tap("district-of-columbia", 8, exact=False)
+tap("district-of-columbia-latest.osm.pbf", 10)
 for _ in range(90):
     if find("Open map"): break
     time.sleep(5)
 shot("03-ready")
+if not find("Open map"):
+    open("/tmp/out/crash.txt", "w").write(sh("logcat -d -b crash") or "no crashes\n")
+    raise SystemExit("import did not finish: " + str([t for t, _, _ in nodes() if t][:30]))
 tap("Open map", 6)
 for _ in range(3): adb("emu", "geo", "fix", "-77.0365", "38.8977"); time.sleep(2)
 tap("◎", 8); shot("04-map")
