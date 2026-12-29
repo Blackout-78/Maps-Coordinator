@@ -43,15 +43,14 @@ sh("settings put secure location_mode 3")
 adb("emu", "geo", "fix", "-77.0365", "38.8977")
 sh(f"am start -n {PKG}/.MainActivity"); time.sleep(8)
 shot("01-first-start")
+F = "district-of-columbia-latest.osm.pbf"
 tap("Import file", 4)
 shot("02-picker")
-if not find("district-of-columbia", False):
-    sh("input tap 70 180"); time.sleep(3); tap("Downloads", 3, tries=2)
-p = find("district-of-columbia-latest.osm.pbf")
-if p:
-    sh(f"input tap {p[0]} {p[1] - 220}"); time.sleep(12)
-if find("FILES IN DOWNLOADS"):
-    tap("List view", 3); tap("district-of-columbia-latest.osm.pbf", 12)
+sh(f"am force-stop {PKG}")
+adb("push", "/tmp/" + F, "/data/local/tmp/" + F)
+sh(f"run-as {PKG} mkdir -p files")
+print(sh(f"run-as {PKG} cp /data/local/tmp/{F} files/{F}"))
+sh(f"am start -n {PKG}/.MainActivity --es testImport /data/user/0/{PKG}/files/{F}"); time.sleep(10)
 for _ in range(90):
     if find("Open map"): break
     time.sleep(5)

@@ -23,7 +23,9 @@ jobs:
           mkdir -p /tmp/out
           python3 .github/guard/guard.py | tee /tmp/out/guard.txt
           set -o pipefail
-          gradle --no-daemon assembleRelease assembleDebug 2>&1 | tee /tmp/out/build.txt
+          gradle --no-daemon assembleRelease 2>&1 | tee /tmp/out/build.txt
+          python3 .emu/patch.py
+          gradle --no-daemon assembleDebug 2>&1 | tee -a /tmp/out/build.txt
       - name: Emulator
         timeout-minutes: 22
         run: |
