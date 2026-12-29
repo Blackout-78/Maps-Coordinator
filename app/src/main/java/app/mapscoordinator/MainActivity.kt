@@ -352,7 +352,7 @@ class MainActivity : Activity(), LocationListener {
         mapsList.removeAllViews()
         val ready = LinkedHashMap<String, String>()   // card title -> file name
         for (f in files) ready[States.of(f) ?: f] = f
-        for (name in (States.ALL + ready.keys).distinct()) {
+        for (name in (ready.keys.sorted() + States.ALL).distinct()) {   // added maps first
             val file = ready[name]
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
