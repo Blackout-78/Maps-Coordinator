@@ -36,7 +36,7 @@ class CompassView(ctx: Context) : View(ctx) {
         declination?.let {
             c.save(); c.rotate(it, x, y)
             p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; p.color = Color.parseColor("#777777")
-            c.drawLine(x, y, x, y - r * 0.82f, p)
+            c.drawLine(x, y, x, y - r * 0.52f, p)   // stops short of the TN letters
             c.restore()
         }
         p.style = Paint.Style.FILL

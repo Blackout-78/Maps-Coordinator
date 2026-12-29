@@ -1415,6 +1415,7 @@ class MainActivity : Activity(), LocationListener {
         searchPill.visibility = View.GONE
         gridPill.visibility = View.VISIBLE
         posTag.visibility = View.GONE   // the drive screen has its own grid pill
+        gridButton.visibility = View.GONE   // keep the route uncovered while driving
         navLine.visibility = View.VISIBLE
         map.northUp = false
         navTop.visibility = View.VISIBLE
@@ -1450,6 +1451,7 @@ class MainActivity : Activity(), LocationListener {
         speedSign.visibility = View.GONE
         gridPill.visibility = View.GONE
         posTag.visibility = View.VISIBLE   // the drive screen has its own grid pill
+        gridButton.visibility = View.VISIBLE   // keep the route uncovered while driving
         searchPill.visibility = View.VISIBLE
         map.northUp = false
         bars()
