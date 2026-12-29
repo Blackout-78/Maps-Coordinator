@@ -40,7 +40,7 @@ jobs:
             tail -n 80 /tmp/emu.log | tee /tmp/out/emu.txt; exit 1
           fi
           sleep 20
-          curl -sfL -o /tmp/district-of-columbia-latest.osm.pbf https://download.geofabrik.de/north-america/us/district-of-columbia-latest.osm.pbf
+          curl -sfL --retry 6 --retry-delay 20 --retry-all-errors -o /tmp/district-of-columbia-latest.osm.pbf https://download.geofabrik.de/north-america/us/district-of-columbia-latest.osm.pbf
           PATH="$PATH:$ANDROID_HOME/platform-tools" python3 .emu/run.py 2>&1 | tee /tmp/out/run.txt
       - name: Save results
         if: always()
@@ -50,6 +50,6 @@ jobs:
           git checkout --orphan shots
           git rm -rfq . || true
           cp /tmp/out/* . 2>/dev/null || true
-          git add -- *.txt *.png 2>/dev/null || true
+          for f in *.txt *.png; do if [ -f "$f" ]; then git add -f "$f"; fi; done
           git commit -qm "Emulator results, run ${{ github.run_number }}"
           git push -f origin shots
