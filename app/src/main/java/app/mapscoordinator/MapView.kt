@@ -24,9 +24,16 @@ import kotlin.math.max
 /** Night-style map. North is up, except while driving (heading up). Pan with one finger, zoom with two. */
 class MapView(ctx: Context) : View(ctx) {
 
+    companion object {
+        /** Metres per pixel. The default shows a 0.25 mi scale bar; buildings and place names start at about 500 ft, numbers at 200 ft. */
+        const val DEFAULT_MPP = 1.9
+        const val PLACES_MPP = 1.2
+        const val NUMBERS_MPP = 0.5
+    }
+
     var centerLat = 33.4484
     var centerLon = -112.0740
-    var mpp = 4.0 // metres per pixel
+    var mpp = DEFAULT_MPP // metres per pixel
     var follow = true
     var showStops = false
     var showTerrain = true
@@ -143,11 +150,11 @@ class MapView(ctx: Context) : View(ctx) {
     private val path = Path()
 
     private val casings = intArrayOf(
-        Pal.of("#C24E6B", "#4A1F28"), Pal.of("#C8964F", "#46311C"), Pal.of("#AFB872", "#3D3A1E"),
+        Pal.of("#C24E6B", "#4A1F28"), Pal.of("#C97F2E", "#46311C"), Pal.of("#C2B544", "#3D3A1E"),
         Pal.of("#BBBBBB", "#26262A"), Pal.of("#BBBBBB", "#26262A"), Pal.of("#BBBBBB", "#26262A")
     )
     private val roadFill = intArrayOf(
-        Pal.of("#E892A2", "#8A3A48"), Pal.of("#FCD6A4", "#7A5230"), Pal.of("#F7FABF", "#6B6430"),
+        Pal.of("#E892A2", "#8A3A48"), Pal.of("#FFA648", "#7A5230"), Pal.of("#F6E85E", "#6B6430"),
         Pal.of("#FFFFFF", "#47474D"), Pal.of("#FFFFFF", "#47474D"), Pal.of("#FFFFFF", "#47474D")
     )
     private val widthM = floatArrayOf(14f, 11f, 9f, 8f, 7f, 4f)
@@ -317,18 +324,8 @@ class MapView(ctx: Context) : View(ctx) {
         strokeJoin = Paint.Join.ROUND
         textAlign = Paint.Align.LEFT
     }
-    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
-        textSize = 17f * dens
-    }
-    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
-        textSize = 7f * dens
-    }
-    private val box = Paint(Paint.ANTI_ALIAS_FLAG)
     private val placed = ArrayList<RectF>()
     private val usedNames = ArrayList<Triple<String, Float, Float>>()
-    private val signPos = ArrayList<Triple<Int, Float, Float>>()
     private var fw = 0f
     private var fh = 0f
     private var fcLat = 0.0
@@ -403,7 +400,7 @@ class MapView(ctx: Context) : View(ctx) {
                 newTags.add(Tag(name, false, p.lat[i - 1].toDouble(), p.lon[i - 1].toDouble(), p.lat[i].toDouble(), p.lon[i].toDouble()))
             }
         }
-        if (rMpp >= 1.2) return
+        if (rMpp > NUMBERS_MPP) return
         for (p in detail) {
             if (newTags.size >= 2500) return
             val name = p.name ?: continue
@@ -476,31 +473,6 @@ class MapView(ctx: Context) : View(ctx) {
         }
         labelPaint.textAlign = Paint.Align.LEFT
         haloPaint.textAlign = Paint.Align.LEFT
-    }
-
-    private fun drawSpeedSigns(c: Canvas, polys: List<MapStore.Poly>) {
-        val sw = 22f * dens
-        val shh = 29f * dens
-        for (p in polys) {
-            if (p.speed <= 0 || p.type > MapStore.T_LOCAL || p.lat.size < 2) continue
-            val i = p.lat.size / 2
-            val x = sx(p.lon[i]) + 14f * dens
-            val y = sy(p.lat[i]) - 14f * dens
-            if (x < 0 || x > fw || y < 0 || y > fh) continue
-            var near = false
-            for (q in signPos) if (q.first == p.speed && hypot(q.second - x, q.third - y) < 280f) { near = true; break }
-            if (near) continue
-            val r = RectF(x - sw / 2, y - shh / 2, x + sw / 2, y + shh / 2)
-            if (!free(r)) continue
-            signPos.add(Triple(p.speed, x, y))
-            box.style = Paint.Style.FILL; box.color = Color.WHITE
-            c.drawRoundRect(r, 4f, 4f, box)
-            box.style = Paint.Style.STROKE; box.color = Color.BLACK; box.strokeWidth = 2f
-            c.drawRoundRect(r, 4f, 4f, box)
-            c.drawText("SPEED", x, r.top + 9f * dens, small)
-            c.drawText("LIMIT", x, r.top + 15f * dens, small)
-            c.drawText(p.speed.toString(), x, r.bottom - 4f * dens, num)
-        }
     }
 
     private fun poiColor(cat: Int): Int = when (cat) {
@@ -600,7 +572,7 @@ class MapView(ctx: Context) : View(ctx) {
         val kx = 1e-7 * 111320.0 * cosLat / rMpp
         val ky = 1e-7 * 110574.0 / rMpp
         fw = w; fh = h; fcLat = cLat; fcLon = cLon; fkx = kx; fky = ky
-        placed.clear(); usedNames.clear(); signPos.clear()
+        placed.clear(); usedNames.clear();
 
         val halfLon = (w / 2 * rMpp) / (111320.0 * cosLat) * 1e7
         val halfLat = (h / 2 * rMpp) / 110574.0 * 1e7
@@ -630,13 +602,13 @@ class MapView(ctx: Context) : View(ctx) {
             drawLines(c, byType[MapStore.T_WATER], Pal.of("#AAD3DF", "#14303D"), maxOf(2f, (3f / rMpp).toFloat()), null, w, h, cLat, cLon, kx, ky)
             // detail layer: buildings, house numbers, businesses (only when zoomed in)
             val detail = ArrayList<MapStore.Poly>()
-            if (rMpp < 5) {
+            if (rMpp <= PLACES_MPP) {
                 for (cy in cy0..cy1) for (cx in cx0..cx1) {
                     val d = getDetail(cx, cy) ?: continue
                     for (q in d) if (visible(q)) detail.add(q)
                 }
             }
-            if (rMpp < 3) {
+            if (rMpp <= PLACES_MPP) {
                 val blds = ArrayList<MapStore.Poly>()
                 for (p in detail) if (p.type == MapStore.T_BUILD && p.lat.size >= 3) blds.add(p)
                 // flat footprints in both views: no walls, no shadows
@@ -700,10 +672,10 @@ class MapView(ctx: Context) : View(ctx) {
             roads.sortBy { it.type }
             if (tilt) collectTags(roads, detail, cLat, cLon, kx, ky, w, h)
             else {
+                // zoomed out: names only. Closer: buildings and place names. Closest: building numbers.
                 drawStreetNames(c, roads)
-                if (rMpp < 3) drawSpeedSigns(c, roads)
-                if (rMpp < 2.5) drawHouseNumbers(c, detail)
-                if (rMpp < 5) drawBusinesses(c, detail)
+                if (rMpp <= PLACES_MPP) drawBusinesses(c, detail)
+                if (rMpp <= NUMBERS_MPP) drawHouseNumbers(c, detail)
             }
             drawPlaces(c, byType[MapStore.T_PLACE])
             drawContourLabels(c)

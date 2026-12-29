@@ -391,7 +391,7 @@ class MainActivity : Activity(), LocationListener {
         map.centerLat = (box[0] + box[2]) / 2
         map.centerLon = (box[1] + box[3]) / 2
         map.follow = file == null
-        map.mpp = 8.0
+        map.mpp = if (file == null) MapView.DEFAULT_MPP else 8.0   // a file just picked: show the whole area
         map.redraw()
     }
 
@@ -732,6 +732,7 @@ class MainActivity : Activity(), LocationListener {
             map.centerLon = l.longitude
             map.follow = true
             map.northUp = false
+            if (map.mpp > MapView.DEFAULT_MPP) map.mpp = MapView.DEFAULT_MPP
         } else {
             Toast.makeText(this, "No GPS fix yet", Toast.LENGTH_SHORT).show()
         }
