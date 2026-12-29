@@ -139,7 +139,14 @@ sh("input swipe 500 1800 500 500 300"); time.sleep(2); shot("34-settings-photos"
 for f, n in (("dc.mbtiles", "west"), ("dc2.mbtiles", "east")):
     adb("push", "/tmp/" + f, f"/sdcard/Download/{n}.mbtiles")
     sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/{n}.mbtiles")
+def down_to(text):
+    for _ in range(8):
+        if find(text): return True
+        sh("input swipe 500 1800 500 700 300"); time.sleep(2)
+    return False
+down_to("Delete photos"); shot("34b-photo-settings")
 tap("Delete photos", 3)
+down_to("Import photo files")
 if tap("Import photo files", 6):
     shot("35-picker")
     if not find("west.mbtiles"):
@@ -152,7 +159,7 @@ if tap("Import photo files", 6):
         if not (tap("SELECT", 8, tries=2) or tap("Select", 8, tries=2) or tap("Open", 8, tries=2)): print("MISSING select button")
         time.sleep(5); shot("37-imported")
         tap("≡", 3); tap("Open settings", 3)
-        sh("input swipe 500 1800 500 500 300"); time.sleep(2); shot("38-two-files")
+        down_to("Delete photos"); shot("38-two-files")
     else:
         print("MISSING west.mbtiles in picker", [t for t, _, _ in nodes() if t][:30])
 open("/tmp/out/crash.txt", "w").write(sh(f"logcat -d -b crash") or "no crashes\n")
