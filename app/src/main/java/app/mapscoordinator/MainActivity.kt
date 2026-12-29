@@ -330,39 +330,62 @@ class MainActivity : Activity(), LocationListener {
     private fun loadPhotos() {
         Photos.open(this)
         setPhoto(getSharedPreferences("display", Context.MODE_PRIVATE).getBoolean("photo", true))
-        val mb = Photos.file(this).length() / (1024 * 1024)
-        photoStats.text = if (Photos.ready) "Photos on this phone · $mb MB" else "No photos added."
+        val all = Photos.files(this)
+        val gb = all.sumOf { it.length() } / 1e9
+        photoStats.text = if (Photos.ready) "Photo files on this phone: ${all.size} · ${"%.1f".format(gb)} GB" else "No photos added."
     }
 
     private fun pickPhoto() {
-        Toast.makeText(this, "Pick the photo file (.mbtiles) you downloaded", Toast.LENGTH_LONG).show()
-        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
+        Toast.makeText(this, "Pick the photo files (.mbtiles). Press and hold to pick several.", Toast.LENGTH_LONG).show()
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
         startActivityForResult(i, REQ_PHOTO)
     }
 
-    private fun startPhotoImport(uri: Uri) {
+    private fun startPhotoImport(uris: List<Uri>) {
         progressView.text = "Adding photos…"
         progressView.visibility = View.VISIBLE
         thread {
-            val target = Photos.file(this)
-            val part = java.io.File(target.path + ".part")
-            val error = try {
-                contentResolver.openInputStream(uri)!!.use { input -> part.outputStream().use { input.copyTo(it, 1 shl 16) } }
-                // every photo file is a small database; turn anything else away before replacing the old one
-                val head = ByteArray(15)
-                part.inputStream().use { it.read(head) }
-                if (String(head) != "SQLite format 3") "That is not a photo file."
-                else { Photos.close(); if (part.renameTo(target)) null else "Could not save the photos." }
-            } catch (e: Exception) {
-                "Could not add the photos. Check free space."
+            var error: String? = null
+            for ((n, uri) in uris.withIndex()) {
+                runOnUiThread { progressView.text = "Adding photos… file ${n + 1} of ${uris.size}" }
+                error = addPhotoFile(uri)
+                if (error != null) break
             }
-            part.delete()
             runOnUiThread {
                 progressView.visibility = View.GONE
                 if (error != null) Toast.makeText(this, error, Toast.LENGTH_LONG).show()
                 else getSharedPreferences("display", Context.MODE_PRIVATE).edit().putBoolean("photo", true).apply()
                 loadPhotos()
             }
+        }
+    }
+
+    /** Copies one photo file into the app, under its own name so adding it again replaces it. Null when it worked. */
+    private fun addPhotoFile(uri: Uri): String? {
+        var name = "photos"
+        var size = 0L
+        contentResolver.query(uri, null, null, null, null)?.use {
+            if (it.moveToFirst()) {
+                val n = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                val z = it.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                if (n >= 0) name = it.getString(n) ?: name
+                if (z >= 0) size = it.getLong(z)
+            }
+        }
+        name = name.removeSuffix(".mbtiles").replace(Regex("[^A-Za-z0-9._-]"), "_") + ".mbtiles"
+        val dir = Photos.folder(this)
+        if (dir.usableSpace < size + 200_000_000L) return "Not enough free space for $name."
+        val part = java.io.File(dir, "$name.part")
+        return try {
+            contentResolver.openInputStream(uri)!!.use { input -> part.outputStream().use { input.copyTo(it, 1 shl 16) } }
+            if (!Photos.isPhotoFile(part)) "$name is not a photo file."
+            else if (part.renameTo(java.io.File(dir, name))) null else "Could not save $name."
+        } catch (e: Exception) {
+            "Could not add $name. Check free space."
+        } finally {
+            part.delete()
         }
     }
 
@@ -652,8 +675,8 @@ class MainActivity : Activity(), LocationListener {
         photoStats = label("No photos added.", 14f, TEXT, true)
         aCard.addView(photoStats)
         aCard.addView(label("Photos: USDA and USGS, The National Map.", 12f, SUB).apply { setPadding(0, dp(4), 0, dp(8)) })
-        aCard.addView(button("Import photo file", true) { showSettings(false); pickPhoto() })
-        aCard.addView(button("Delete photos", false) { Photos.close(); Photos.file(this).delete(); loadPhotos() },
+        aCard.addView(button("Import photo files", true) { showSettings(false); pickPhoto() })
+        aCard.addView(button("Delete photos", false) { Photos.close(); Photos.folder(this).deleteRecursively(); loadPhotos() },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         col.addView(aCard)
 
@@ -1683,7 +1706,11 @@ class MainActivity : Activity(), LocationListener {
             val uri = data?.data ?: return
             startImport(uri)
         }
-        if (requestCode == REQ_PHOTO && resultCode == RESULT_OK) data?.data?.let { startPhotoImport(it) }
+        if (requestCode == REQ_PHOTO && resultCode == RESULT_OK) {
+            val clip = data?.clipData
+            val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data?.data)
+            if (uris.isNotEmpty()) startPhotoImport(uris)
+        }
         if (requestCode == REQ_DEM && resultCode == RESULT_OK) {
             val uris = ArrayList<Uri>()
             val cd = data?.clipData

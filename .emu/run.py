@@ -114,8 +114,11 @@ tap("Close search", 5)
 sh("cmd uimode night no"); time.sleep(12); shot("25-switched-to-light")
 # aerial photos: put the file in place, restart, and the photo view is on
 adb("push", "/tmp/dc.mbtiles", "/data/local/tmp/dc.mbtiles")
+adb("push", "/tmp/dc2.mbtiles", "/data/local/tmp/dc2.mbtiles")
+sh(f"run-as {PKG} mkdir -p files/photos")
 sh(f"am force-stop {PKG}")
-print(sh(f"run-as {PKG} cp /data/local/tmp/dc.mbtiles files/photos.mbtiles"))
+print(sh(f"run-as {PKG} cp /data/local/tmp/dc.mbtiles files/photos/west.mbtiles"))
+print(sh(f"run-as {PKG} cp /data/local/tmp/dc2.mbtiles files/photos/east.mbtiles"))
 sh(f"am start -n {PKG}/.MainActivity"); time.sleep(10)
 tap("◎", 12); shot("30-photo")
 for i in range(2): tap("+", 2)
@@ -132,4 +135,24 @@ if tap("Start route", 25):
         tap("End route", 5)
 tap("≡", 3); tap("Open settings", 3)
 sh("input swipe 500 1800 500 500 300"); time.sleep(2); shot("34-settings-photos")
+# the real import: delete, then pick both files in the file picker at once
+for f, n in (("dc.mbtiles", "west"), ("dc2.mbtiles", "east")):
+    adb("push", "/tmp/" + f, f"/sdcard/Download/{n}.mbtiles")
+    sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/{n}.mbtiles")
+tap("Delete photos", 3)
+if tap("Import photo files", 6):
+    shot("35-picker")
+    if not find("west.mbtiles"):
+        tap("Show roots", 3); tap("Downloads", 4)
+    p = find("west.mbtiles")
+    if p:
+        sh(f"input swipe {p[0]} {p[1]} {p[0]} {p[1]} 900"); time.sleep(2)
+        tap("east.mbtiles", 2)
+        shot("36-picked")
+        if not (tap("SELECT", 8, tries=2) or tap("Select", 8, tries=2) or tap("Open", 8, tries=2)): print("MISSING select button")
+        time.sleep(5); shot("37-imported")
+        tap("≡", 3); tap("Open settings", 3)
+        sh("input swipe 500 1800 500 500 300"); time.sleep(2); shot("38-two-files")
+    else:
+        print("MISSING west.mbtiles in picker", [t for t, _, _ in nodes() if t][:30])
 open("/tmp/out/crash.txt", "w").write(sh(f"logcat -d -b crash") or "no crashes\n")

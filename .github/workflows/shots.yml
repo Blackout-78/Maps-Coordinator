@@ -43,7 +43,8 @@ jobs:
           fi
           sleep 90
           curl -sfL --retry 6 --retry-delay 20 --retry-all-errors -o /tmp/district-of-columbia-latest.osm.pbf https://download.geofabrik.de/north-america/us/district-of-columbia-latest.osm.pbf
-          python3 tools/make_photos.py /tmp/dc.mbtiles -77.06 38.88 -77.01 38.92 | tee /tmp/out/photos.txt
+          python3 tools/make_photos.py /tmp/dc.mbtiles -77.06 38.88 -77.037 38.92 | tee /tmp/out/photos.txt
+          python3 tools/make_photos.py /tmp/dc2.mbtiles -77.036 38.88 -77.01 38.92 | tee -a /tmp/out/photos.txt
           PATH="$PATH:$ANDROID_HOME/platform-tools" python3 .emu/run.py 2>&1 | tee /tmp/out/run.txt
       - name: Save results
         if: always()
