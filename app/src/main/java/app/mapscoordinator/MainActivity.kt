@@ -1110,6 +1110,7 @@ class MainActivity : Activity(), LocationListener {
             background = GradientDrawable().apply { setColor(CARD); setStroke(dp(1), Pal.ring); cornerRadius = dp(26).toFloat() }
             setPadding(dp(12), dp(10), dp(12), dp(10))
             elevation = dp(3).toFloat()
+            defaultFocusHighlightEnabled = false   // the system draws it as a square over the round bar
             setOnClickListener { showSearch(true) }
         }
         pill.addView(View(this).apply { background = rounded(ACCENT, 15) }, LinearLayout.LayoutParams(dp(30), dp(30)))
