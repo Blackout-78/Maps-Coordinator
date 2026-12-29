@@ -562,14 +562,19 @@ class MainActivity : Activity(), LocationListener {
         cCard.addView(label("Elevation: NASA SRTM.", 13f, TEXT))
         col.addView(cCard)
 
-        col.addView(label(stamp(), 11f, DIM).apply { setPadding(0, dp(18), 0, 0) })
 
         val sv = ScrollView(this).apply {
             setBackgroundColor(BG)
             isClickable = true
             addView(page, ViewGroup.LayoutParams(-1, -2))
         }
-        settingsView = sv
+        // version tag stays in the bottom-left corner while the page scrolls
+        settingsView = FrameLayout(this).apply {
+            addView(sv, FrameLayout.LayoutParams(-1, -1))
+            addView(label(stamp(), 11f, SUB).apply {
+                background = rounded(Color.WHITE, 4); setPadding(dp(8), dp(2), dp(8), dp(2))
+            }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(12); bottomMargin = dp(8) })
+        }
     }
 
     private fun buildSearch() {
