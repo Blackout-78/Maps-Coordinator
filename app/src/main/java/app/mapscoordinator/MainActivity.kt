@@ -1256,8 +1256,8 @@ class MainActivity : Activity(), LocationListener {
         photoButton = roundButton("Show photo", CARD, Pal.redText) {
             if (Photos.ready) setPhoto(!map.photo) else pickPhoto()
         }.apply { textSize = 13f; typeface = Typeface.DEFAULT_BOLD }
-        rcol.addView(photoButton, LinearLayout.LayoutParams(dp(108), dp(42)).apply { bottomMargin = dp(10) })
-        rcol.addView(speedSign, LinearLayout.LayoutParams(-2, -2))
+        rcol.addView(speedSign, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(10) })   // no margin while hidden
+        rcol.addView(photoButton, LinearLayout.LayoutParams(dp(108), dp(42)))
         under.addView(rcol, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP))
         top.addView(under, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(12), dp(14), 0) })
         mapScreen.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
