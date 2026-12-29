@@ -63,6 +63,10 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var scaleBar: ScaleView
     private lateinit var viewButton: Button
     private lateinit var gridPill: TextView
+    private lateinit var magTag: TextView
+    private lateinit var posTag: TextView
+    private lateinit var gridButton: Button
+    private var posOpen = false
     private lateinit var menuView: View
     private lateinit var mapsView: LinearLayout
     private lateinit var mapsList: LinearLayout
@@ -288,7 +292,37 @@ class MainActivity : Activity(), LocationListener {
         right.addView(r1, LinearLayout.LayoutParams(-2, -2))
         right.addView(r2, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
         box.addView(right, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(12) })
+
+        gridButton = roundButton("", CARD, Pal.redText) { setGrid(!map.showGrid) }.apply { textSize = 13f; typeface = Typeface.DEFAULT_BOLD }
+        right.addView(gridButton, 0, LinearLayout.LayoutParams(dp(86), dp(40)).apply { bottomMargin = dp(10); rightMargin = dp(60) })
+        setGrid(getSharedPreferences("display", Context.MODE_PRIVATE).getBoolean("grid", true))
+
+        posTag = label("", 13f, Pal.redText, true).apply {
+            background = GradientDrawable().apply { setColor(CARD); setStroke(dp(1), ACCENT); cornerRadius = dp(16).toFloat() }
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setOnClickListener { posOpen = !posOpen; showPosition() }
+        }
+        showPosition()
+        // just above the zoom buttons, in the middle; the open tag grows upward
+        box.addView(posTag, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(178) })
         return box
+    }
+
+    private fun setGrid(on: Boolean) {
+        map.showGrid = on
+        gridButton.text = if (on) "Hide grid" else "Show grid"
+        getSharedPreferences("display", Context.MODE_PRIVATE).edit().putBoolean("grid", on).apply()
+    }
+
+    /** The position tag: the grid; tap it for latitude and longitude. Both follow the GPS. */
+    private fun showPosition() {
+        val l = lastLocation
+        posTag.text = when {
+            l == null -> "Waiting for GPS…"
+            posOpen -> Mgrs.short(l.latitude, l.longitude) + "\n" + Mgrs.latLon(l.latitude, l.longitude)
+            else -> Mgrs.short(l.latitude, l.longitude)
+        }
     }
 
     private fun planRoute() {
@@ -800,6 +834,10 @@ class MainActivity : Activity(), LocationListener {
         val gmf = GeomagneticField(l.latitude.toFloat(), l.longitude.toFloat(), l.altitude.toFloat(), System.currentTimeMillis())
         val dec = gmf.declination
         val decText = String.format("%.0f° %s", Math.abs(dec), if (dec >= 0) "E" else "W")
+        compass.declination = dec
+        magTag.text = "MN $decText"
+        magTag.visibility = View.VISIBLE
+        showPosition()
         val mph = l.speed * 2.23694f
         val ft = l.altitude * 3.28084
         val hdg = if (l.hasBearing() && l.speed > 0.5f) String.format("%03.0f°", l.bearing) else "---"
@@ -1123,6 +1161,11 @@ class MainActivity : Activity(), LocationListener {
         val lcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         compass = CompassView(this).apply { setOnClickListener { map.northUp = true } }
         lcol.addView(compass, LinearLayout.LayoutParams(dp(58), dp(58)))
+        magTag = label("", 11f, TEXT, true).apply {
+            background = rounded(CARD, 4); setPadding(dp(6), dp(2), dp(6), dp(2))
+            visibility = View.GONE
+        }
+        lcol.addView(magTag, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
         gridPill = label("GRID …", 13f, TEXT, true).apply {
             background = card()
             setPadding(dp(14), dp(8), dp(14), dp(8))
@@ -1371,6 +1414,7 @@ class MainActivity : Activity(), LocationListener {
         destCard.visibility = View.GONE
         searchPill.visibility = View.GONE
         gridPill.visibility = View.VISIBLE
+        posTag.visibility = View.GONE   // the drive screen has its own grid pill
         navLine.visibility = View.VISIBLE
         map.northUp = false
         navTop.visibility = View.VISIBLE
@@ -1405,6 +1449,7 @@ class MainActivity : Activity(), LocationListener {
         navLine.visibility = View.GONE
         speedSign.visibility = View.GONE
         gridPill.visibility = View.GONE
+        posTag.visibility = View.VISIBLE   // the drive screen has its own grid pill
         searchPill.visibility = View.VISIBLE
         map.northUp = false
         bars()

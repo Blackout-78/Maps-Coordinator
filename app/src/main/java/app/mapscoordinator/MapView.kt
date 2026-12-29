@@ -40,6 +40,8 @@ class MapView(ctx: Context) : View(ctx) {
     var showContours = true
     var tilt = false
         set(t) { field = t; bmp = null; fbmp = null; mapDirty = true; invalidate() }
+    var showGrid = true
+        set(v) { field = v; invalidate() }
     var route: List<Route.Wp> = emptyList()
         set(r) { field = r; invalidate() }
     private val tiltPitch = 40f   // gentle enough that the ground reaches the top of the screen
@@ -811,6 +813,8 @@ class MapView(ctx: Context) : View(ctx) {
             if (needs) requestRender()
         }
 
+        if (showGrid && hasMaps) drawGrid(c, w, h, cLat, cLon, kx, ky)
+
         if (choices.isNotEmpty() && nav == null) {
             val grey = Color.parseColor("#8A8A8A")
             for (i in choices.indices) if (i != choiceSel) drawNavLine(c, choices[i], 0.0, grey, w, h, cLat, cLon, kx, ky, false)
@@ -888,6 +892,65 @@ class MapView(ctx: Context) : View(ctx) {
         }
         onView?.invoke()
     }
+
+    /** Red military (MGRS) grid lines: 1 km squares, 100 m zoomed in, 10 and 100 km zoomed out. */
+    private fun drawGrid(c: Canvas, w: Float, h: Float, cLat: Double, cLon: Double, kx: Double, ky: Double) {
+        val step = Mgrs.gridStep(mpp)
+        val zone = Mgrs.zoneOf(centerLat, centerLon)
+        val north = centerLat >= 0
+        val (ce, cn) = Mgrs.toUtm(centerLat, centerLon, zone)
+        // far enough past the corners for a turned or tilted map
+        val reach = hypot(w, h) * mpp * (if (tilt) 2.0 else 0.6)
+        gridPaint.color = Color.argb(170, 158, 27, 27)
+        if (Pal.night) gridPaint.color = Color.argb(170, 230, 80, 80)
+        gridPaint.strokeWidth = 1.2f * dens
+        gridText.textSize = 12f * dens
+        gridText.color = if (Pal.night) Color.rgb(255, 120, 120) else Color.rgb(158, 27, 27)
+        val labels = !tilt && hd() == 0f
+        for (vertical in booleanArrayOf(true, false)) {
+            val mid = if (vertical) ce else cn
+            val other = if (vertical) cn else ce
+            var v = Math.floor((mid - reach) / step).toLong() * step
+            while (v <= mid + reach) {
+                gridPath.reset()
+                var px = 0f; var py = 0f; var has = false; var labelled = false
+                for (i in 0..8) {
+                    val o = other - reach + reach * i / 4
+                    val ll = Mgrs.fromUtm(zone, north, if (vertical) v.toDouble() else o, if (vertical) o else v.toDouble()) ?: continue
+                    val x = (w / 2 + (ll.second * 1e7 - cLon) * kx).toFloat()
+                    val y = (h / 2 - (ll.first * 1e7 - cLat) * ky).toFloat()
+                    if (has) gridPath.lineTo(x, y) else gridPath.moveTo(x, y)
+                    if (labels && has && !labelled) {
+                        // number each line once: vertical lines under the search bar, flat lines at the right edge
+                        val at = if (vertical) 175f * dens else w - 4f * dens
+                        val a = if (vertical) py else px
+                        val b = if (vertical) y else x
+                        if ((at - a) * (at - b) <= 0 && a != b) {
+                            val f = (at - a) / (b - a)
+                            val text = Mgrs.gridLabel(v, step)
+                            val tx = if (vertical) px + (x - px) * f + 3f * dens else at - gridText.measureText(text)
+                            val ty = if (vertical) at else py + (y - py) * f - 3f * dens
+                            gridHalo.textSize = gridText.textSize
+                            c.drawText(text, tx, ty, gridHalo)
+                            c.drawText(text, tx, ty, gridText)
+                            labelled = true
+                        }
+                    }
+                    px = x; py = y; has = true
+                }
+                c.drawPath(gridPath, gridPaint)
+                v += step
+            }
+        }
+    }
+
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val gridPath = Path()
+    private val gridText = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
+    private val gridHalo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.DEFAULT_BOLD; style = Paint.Style.STROKE; strokeWidth = 6f
+    }
+        get() { field.color = Pal.of("#FFFFFF", "#0B0B0D"); return field }
 
     /** Red pin with its tip on the spot. It stays upright when the map is turned. */
     private fun drawPin(c: Canvas, x: Float, y: Float) {
