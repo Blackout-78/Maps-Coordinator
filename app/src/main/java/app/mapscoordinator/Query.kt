@@ -4,7 +4,8 @@ package app.mapscoordinator
 object Query {
     private val LONG = mapOf(
         "rd" to "road", "blvd" to "boulevard", "ln" to "lane", "ct" to "court", "cir" to "circle",
-        "pkwy" to "parkway", "hwy" to "highway", "ter" to "terrace", "trl" to "trail"
+        "pkwy" to "parkway", "hwy" to "highway", "ter" to "terrace", "trl" to "trail",
+        "nw" to "northwest", "ne" to "northeast", "sw" to "southwest", "se" to "southeast"
     )
     private val STATES = ("al ak az ar ca co ct de dc fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny " +
         "nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy").split(' ').toSet()
@@ -30,7 +31,7 @@ object Query {
             if (all.size > 3) base.add(all.dropLast(1))
             if (all.size > 4) base.add(all.dropLast(2))
         }
-        // then the same with short street words written out
+        // then the same with short street and direction words written out
         return (base + base.map { l -> l.map { LONG[it] ?: it } }).distinct()
     }
 }

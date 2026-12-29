@@ -630,8 +630,9 @@ class MapView(ctx: Context) : View(ctx) {
             run {
                 drawStreetNames(c, roads)
                 if (rMpp < 3) drawSpeedSigns(c, roads)
-                if (rMpp < 2.5) drawHouseNumbers(c, detail)
-                if (rMpp < 5) drawBusinesses(c, detail)
+                // the tilted view reaches far ahead: numbers and business dots would bury the road
+                if (!tilt && rMpp < 2.5) drawHouseNumbers(c, detail)
+                if (!tilt && rMpp < 5) drawBusinesses(c, detail)
             }
             drawPlaces(c, byType[MapStore.T_PLACE])
             drawContourLabels(c)

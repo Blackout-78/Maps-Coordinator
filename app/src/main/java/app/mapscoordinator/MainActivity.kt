@@ -267,7 +267,7 @@ class MainActivity : Activity(), LocationListener {
         val row = LinearLayout(this)
         row.addView(squareButton("≡") { showMenu(true) }, LinearLayout.LayoutParams(dp(52), dp(52)))
         row.addView(squareButton("➜") { planRoute() }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { leftMargin = dp(8) })
-        left.addView(row)
+        left.addView(row, LinearLayout.LayoutParams(-2, -2))   // default width would cut off the second button
         box.addView(left, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(12) })
 
         scaleBar = ScaleView(this)

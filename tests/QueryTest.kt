@@ -10,12 +10,13 @@ fun find(q: String, index: List<String>): List<String> {
 }
 
 fun main() {
-    val index = listOf("100 North Main Street, Phoenix", "250 West Camelback Road", "77 Oak Court, Mesa", "Desert Coffee", "Main Street")
+    val index = listOf("100 North Main Street, Phoenix", "250 West Camelback Road", "77 Oak Court, Mesa", "Desert Coffee", "Main Street", "1600 Pennsylvania Avenue Northwest, Washington")
     val cases = listOf(
         "100 Main Street, Phoenix, AZ 85001" to "100 North Main Street, Phoenix",
         "100 N Main St, Phoenix AZ" to "100 North Main Street, Phoenix",
         "250 W Camelback Rd, Phoenix, AZ 85013" to "250 West Camelback Road",
         "250 west camelback road phoenix az 85013" to "250 West Camelback Road",
+        "1600 Pennsylvania Ave NW, Washington, DC 20500" to "1600 Pennsylvania Avenue Northwest, Washington",
         "77 Oak Ct" to "77 Oak Court, Mesa",
         "Desert Coffee" to "Desert Coffee",
         "coffee, phoenix" to "Desert Coffee",
