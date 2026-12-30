@@ -1,0 +1,22 @@
+name: phoenix-photos
+
+on:
+  push:
+    branches: [phoenix-build]
+
+permissions:
+  contents: write
+
+jobs:
+  one:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - run: python3 .github/guard/guard.py
+      - run: python3 tools/make_photos.py arizona-phoenix.mbtiles -112.8511 33.1381 -111.4458 34.0157
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l arizona-phoenix*.mbtiles
+          gh release upload photos-arizona arizona-phoenix*.mbtiles --clobber
